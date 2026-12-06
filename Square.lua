@@ -197,10 +197,13 @@ do
         if not u or not DP.char then return end
         local m = DP.Combo and DP.Combo.Held() or 0
         local parts = {}
-        for k, bar in pairs(u.actionBars or {}) do
-            if type(bar) == "table" and bar.IsShown then
-                parts[#parts + 1] = k .. "=" .. (bar:IsShown() and "S" or "-") .. (bar:IsVisible() and "V" or "-")
-            end
+        local bars = type(u.actionBars) == "table" and u.actionBars or {}
+        local list = {}
+        for k, bar in pairs(bars) do list[k] = bar end
+        list.FRIENDLY, list.HOSTILE = u.FriendlyTargetingActionBar, u.HostileTargetingActionBar
+        for k, bar in pairs(list) do
+            local ok, sh, vi = pcall(function() return bar:IsShown(), bar:IsVisible() end)
+            parts[#parts + 1] = tostring(k) .. "=" .. (ok and ((sh and "S" or "-") .. (vi and "V" or "-")) or "?")
         end
         table.sort(parts)
         local s = "mix=" .. m .. " " .. table.concat(parts, " ")
