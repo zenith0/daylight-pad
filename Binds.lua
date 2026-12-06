@@ -562,7 +562,7 @@ local function placeOn(key, m)
             return
         end
         local slot, why = barSlot(layer, BAR_INDEX[key])
-        if not slot then DP.Print("no game bar slot for that button (" .. tostring(why) .. "). Type /dpad dump and send it.") return end
+        if not slot then DP.Print("no game bar slot for that button (" .. tostring(why) .. ").") return end
         ClearCursor()
         it.pickup()
         PlaceAction(slot)

@@ -96,18 +96,29 @@ end
 
 -- The action slot behind game bar button i of a layer (0 none, 1 LT, 2 RT, 3 both).
 -- Same lookup the compact bar paints from. Base bar first, the shown override second.
+local function slotOrCalc(b)
+    local slot = slotOf(b)
+    if slot then return slot end
+    for _, m in ipairs({ "CalculateAction", "GetPagedID" }) do
+        if type(b[m]) == "function" then
+            local ok, v = pcall(b[m], b)
+            if ok and plain(v) and type(v) == "number" and v > 0 then return v end
+        end
+    end
+end
+
 function DP.BarSlot(l, i)
     local u = unit()
     local bar = u and u.actionBars[LAYER_BARS[l]]
     if type(bar) ~= "table" then return nil, "nobar" end
     local b = gameButton(bar, i)
-    local slot = b and slotOf(b)
+    local slot = b and slotOrCalc(b)
     if slot then return slot end
     local shown = shownBar(u, bar)
     b = type(shown) == "table" and gameButton(shown, i)
-    slot = b and slotOf(b)
+    slot = b and slotOrCalc(b)
     if slot then return slot end
-    return nil, b and "noslot" or "nobutton"
+    return nil, (b and "noslot" or "nobutton") .. " layer " .. l .. " button " .. i
 end
 
 -- /dpad probe [layer 0-3] [button 1-8]: what a game bar button knows about its slot.
