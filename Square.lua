@@ -25,6 +25,8 @@ header:SetAttribute("_onstate-sq", [[
     self:ClearBindings()
     local key = self:GetAttribute("key")
     if not key or not self:GetAttribute("enabled") then return end
+    -- Daylight Fishing's Fishing Mode owns Square (cast / hook) out of a fight.
+    if self:GetAttribute("fish") and SecureCmdOptionParse("[nocombat] 1") then return end
     if newstate == "atk" then
         self:SetBindingClick(true, key, "DaylightPadSquare")
     elseif newstate == "int" and not self:GetAttribute("trig") then
@@ -112,15 +114,19 @@ function Square.Sync()
     end)
 end
 
--- Out of combat a held trigger / shoulder gives Square back to the game's layer buttons.
+-- Out of combat a held trigger / shoulder gives Square back to the game's layer buttons,
+-- and Daylight Fishing's Fishing Mode gets Square for its cast / hook.
 do
-    local was = false
+    local was, wasFish = false, false
     CreateFrame("Frame"):SetScript("OnUpdate", function()
         if InCombatLockdown() then return end
         local held = DP.Combo and DP.Combo.Held() ~= 0 or false
-        if held == was then return end
-        was = held
+        local DF = _G.DaylightFishing
+        local fish = type(DF) == "table" and type(DF.IsActive) == "function" and DF.IsActive() == true or false
+        if held == was and fish == wasFish then return end
+        was, wasFish = held, fish
         header:SetAttribute("trig", held or nil)
+        header:SetAttribute("fish", fish or nil)
         header:Execute([[ self:RunAttribute("_onstate-sq", "sq", self:GetAttribute("state-sq")) ]])
     end)
 end
