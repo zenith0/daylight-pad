@@ -111,8 +111,8 @@ local function ensureMacro(name, icon, body)
     local idx = GetMacroIndexByName(name)
     if idx and idx > 0 then
         -- only rewrite a changed macro: right after an edit the game can't pick it up yet
-        local _, _, old = GetMacroInfo(idx)
-        if (old or ""):gsub("%s+$", "") ~= body then
+        local _, oldIcon, old = GetMacroInfo(idx)
+        if (old or ""):gsub("%s+$", "") ~= body or oldIcon == nil then
             EditMacro(idx, name, icon, body)
             idx = GetMacroIndexByName(name) or idx
         end
@@ -131,28 +131,15 @@ local function spellName(id)
 end
 
 local function macroEntry(name, label, icon, body)
+    -- the macro wants an icon name ("INV_Misc_Bag_08") or a file ID, never a path
+    local macroIcon = type(icon) == "string" and icon:gsub("^Interface\\Icons\\", "") or icon
     return {
         label = label, icon = icon, key = "m:" .. body, direct = { macrotext = body },
         pickup = function()
-            local idx = ensureMacro(name, icon, body)
+            local idx = ensureMacro(name, macroIcon, body)
             idx = GetMacroIndexByName(name) or idx -- editing can re-sort the macros
             if not (idx and idx > 0) then return end
-            local tries = {
-                { "index", function() PickupMacro(idx) end },
-                { "name", function() PickupMacro(name) end },
-                { "C_Macro", function() if C_Macro and C_Macro.PickupMacro then C_Macro.PickupMacro(idx) end end },
-            }
-            local res = {}
-            for _, t in ipairs(tries) do
-                ClearCursor()
-                local ok, err = pcall(t[2])
-                local c = GetCursorInfo()
-                res[#res + 1] = t[1] .. "=" .. (ok and tostring(c) or ("error " .. tostring(err)))
-                if c then break end
-            end
-            local n, ic, bd = GetMacroInfo(idx)
-            DP.Print("debug pickup: " .. table.concat(res, " ") .. " | macro " .. tostring(idx) .. " " .. tostring(n)
-                .. " icon=" .. tostring(ic) .. " numAccount/char=" .. tostring(GetNumMacros()))
+            PickupMacro(idx)
         end,
     }
 end
