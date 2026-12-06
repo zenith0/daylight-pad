@@ -242,7 +242,37 @@ local function saveGlyphs()
         end
     end
 end
-DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3, function() pcall(saveGlyphs) end) end)
+local function saveApi()
+    local out = DP.char.diag or {}
+    local function keys(name, t)
+        if type(t) ~= "table" then out[#out + 1] = name .. ": none" return end
+        local k = {}
+        for n, v in pairs(t) do k[#k + 1] = n .. (type(v) == "function" and "()" or "=" .. tostring(v)) end
+        table.sort(k)
+        out[#out + 1] = name .. ": " .. table.concat(k, " ")
+    end
+    keys("InputIconTextureSetUtility", InputIconTextureSetUtility)
+    keys("C_GamePad", C_GamePad)
+    keys("Enum.InputDeviceType", Enum and Enum.InputDeviceType)
+    keys("InputDeviceIconVariant", InputDeviceIconVariant)
+    if C_GamePad and C_GamePad.GetActiveDeviceID then
+        local ok, id = pcall(C_GamePad.GetActiveDeviceID)
+        out[#out + 1] = "active device " .. tostring(id)
+        if ok and id and C_GamePad.GetDeviceRawState then
+            local ok2, st = pcall(C_GamePad.GetDeviceRawState, id)
+            if ok2 and type(st) == "table" then
+                for k, v in pairs(st) do if type(v) ~= "table" then out[#out + 1] = "  raw " .. k .. "=" .. tostring(v) end end
+            end
+        end
+    end
+    local ok, set = pcall(InputIconTextureSetUtility.GetActiveInputIconButtonTextures, "PADDLEFT", 2)
+    out[#out + 1] = "at 15s PADDLEFT: " .. tostring(ok and type(set) == "table" and set[1])
+    DP.char.diag = out
+end
+DP.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(3, function() pcall(saveGlyphs) end)
+    C_Timer.After(15, function() pcall(saveApi) end)
+end)
 
 local function setGlyph(tex, fs, key)
     local atlas = glyphAtlas(key)
