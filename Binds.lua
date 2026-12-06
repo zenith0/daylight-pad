@@ -136,7 +136,23 @@ local function macroEntry(name, label, icon, body)
         pickup = function()
             local idx = ensureMacro(name, icon, body)
             idx = GetMacroIndexByName(name) or idx -- editing can re-sort the macros
-            if idx and idx > 0 then PickupMacro(idx) end
+            if not (idx and idx > 0) then return end
+            local tries = {
+                { "index", function() PickupMacro(idx) end },
+                { "name", function() PickupMacro(name) end },
+                { "C_Macro", function() if C_Macro and C_Macro.PickupMacro then C_Macro.PickupMacro(idx) end end },
+            }
+            local res = {}
+            for _, t in ipairs(tries) do
+                ClearCursor()
+                local ok, err = pcall(t[2])
+                local c = GetCursorInfo()
+                res[#res + 1] = t[1] .. "=" .. (ok and tostring(c) or ("error " .. tostring(err)))
+                if c then break end
+            end
+            local n, ic, bd = GetMacroInfo(idx)
+            DP.Print("debug pickup: " .. table.concat(res, " ") .. " | macro " .. tostring(idx) .. " " .. tostring(n)
+                .. " icon=" .. tostring(ic) .. " numAccount/char=" .. tostring(GetNumMacros()))
         end,
     }
 end
