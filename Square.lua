@@ -152,3 +152,38 @@ DP.Command("square", "Square as attack/wand/auto shot on/off", function()
     Square.Sync()
 end)
 
+
+-- (diag, temporary) what R2+L1 / R2+R3 / Square really do.
+do
+    local KEYS = { "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK", "PAD3" }
+    local was = {}
+    local function note(s)
+        if not DP.char then return end
+        local d = DP.char.diag or {}
+        d[#d + 1] = date("%H:%M:%S ") .. s
+        while #d > 40 do table.remove(d, 1) end
+        DP.char.diag = d
+    end
+    CreateFrame("Frame"):SetScript("OnUpdate", function()
+        for _, k in ipairs(KEYS) do
+            local down = IsKeyDown(k) == true
+            if down ~= (was[k] or false) then
+                was[k] = down
+                note(string.format("%s %s act=%s mix=%s combat=%s state=%s target=%s harm=%s soft=%s",
+                    k, down and "down" or "up", tostring(GetBindingAction(k, true)),
+                    tostring(DP.Combo and DP.Combo.Held(k)), tostring(InCombatLockdown()),
+                    tostring(header:GetAttribute("state-sq")), tostring(UnitName("target")),
+                    tostring(UnitCanAttack("player", "target")), tostring(UnitName("softenemy"))))
+            end
+        end
+    end)
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("UI_ERROR_MESSAGE")
+    ev:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
+    ev:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+    ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    ev:RegisterEvent("PLAYER_ENTER_COMBAT")
+    ev:SetScript("OnEvent", function(_, e, a, b, c, d)
+        note(string.format("  %s %s %s %s %s", e, tostring(a), tostring(b), tostring(c), tostring(d)))
+    end)
+end
