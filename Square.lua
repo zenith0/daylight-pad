@@ -102,11 +102,22 @@ function Square.Sync()
         -- Layer buttons (frames can only be set as click targets out of combat).
         local main = _G.GamepadMainActionBarFrame
         local bars = main and main.PageUnit and main.PageUnit.actionBars
+        -- LT / RT / LT+RT + Square: that layer's action slot, cast directly (a click
+        -- passed on to the game's button didn't fire in a fight).
+        local LAYER_NUM = { lt = 1, rt = 2, both = 3 }
         for layer, key in pairs(LAYER_REF) do
-            local bar = bars and bars[key]
-            local b = bar and (bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(5) or bar.actionButtons and bar.actionButtons[5])
-            button:SetAttribute("type-" .. layer, b and "click" or nil)
-            button:SetAttribute("clickbutton-" .. layer, b)
+            local slot = DP.BarSlot and DP.BarSlot(LAYER_NUM[layer], 5)
+            button:SetAttribute("clickbutton-" .. layer, nil)
+            button:SetAttribute("action-" .. layer, nil)
+            if slot then
+                button:SetAttribute("type-" .. layer, "action")
+                button:SetAttribute("action-" .. layer, slot)
+            else
+                local bar = bars and bars[key]
+                local gb = bar and (bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(5) or bar.actionButtons and bar.actionButtons[5])
+                button:SetAttribute("type-" .. layer, gb and "click" or nil)
+                button:SetAttribute("clickbutton-" .. layer, gb)
+            end
         end
         button:SetAttribute("i-lt", triggerIndex("LT"))
         button:SetAttribute("i-rt", triggerIndex("RT"))
@@ -142,7 +153,7 @@ local function syncLater()
     C_Timer.After(0.2, function() pending = false; Square.Sync() end)
 end
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED",
-    "SPELLS_CHANGED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
+    "SPELLS_CHANGED", "INPUT_DEVICE_INTERFACE_TRANSITION", "UPDATE_SHAPESHIFT_FORM" }) do
     DP.On(e, syncLater)
 end
 -- Our own binding change fires UPDATE_BINDINGS: only follow a real move of Square's key.
