@@ -213,6 +213,11 @@ end
 -- /dpad glyphs: what the game hands out for the button pictures (saved for a look).
 local function saveGlyphs()
     local U, V, S = InputIconTextureSetUtility, InputDeviceIconVariant, InputIconTextureState
+    if type(S) == "table" then
+        local t = {}
+        for k, v in pairs(S) do t[#t + 1] = k .. "=" .. tostring(v) end
+        DP.char.diagS = table.concat(t, " ")
+    end
     local out = {}
     DP.char.diag = out
     if type(V) == "table" then
@@ -223,12 +228,15 @@ local function saveGlyphs()
     for _, key in ipairs({ "PADDLEFT", "PADDUP", "PAD1", "PADLSHOULDER" }) do
         for vn, v in pairs(type(V) == "table" and V or {}) do
             local ok, set = pcall(U.GetActiveInputIconButtonTextures, key, v)
+            out[#out + 1] = key .. " " .. vn .. ": ok=" .. tostring(ok) .. " " .. type(set) .. " " .. tostring(set)
             if ok and type(set) == "table" then
-                for sn, sv in pairs(S) do
-                    local a = set[sv]
-                    local info = type(a) == "string" and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a)
-                    out[#out + 1] = string.format("%s %s %s: %s %s", key, vn, sn, tostring(a),
-                        info and (info.width .. "x" .. info.height) or "")
+                for sk, sv in pairs(set) do
+                    local line = "  [" .. tostring(sk) .. "] = " .. tostring(sv)
+                    if type(sv) == "string" and C_Texture and C_Texture.GetAtlasInfo then
+                        local ok2, info = pcall(C_Texture.GetAtlasInfo, sv)
+                        if ok2 and type(info) == "table" then line = line .. " " .. tostring(info.width) .. "x" .. tostring(info.height) end
+                    end
+                    out[#out + 1] = line
                 end
             end
         end
