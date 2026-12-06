@@ -12,4 +12,5 @@ Core.lua
 Compact.lua
 Party.lua
 Square.lua
+Shoulders.lua
 Binds.lua

@@ -171,6 +171,44 @@ local function bagItems()
     return out
 end
 
+-- Spells from the spellbook (top rank only; no passives, no flyouts, none not yet learned).
+local function spellItems()
+    local out = {}
+    local SB = C_SpellBook
+    if type(SB) ~= "table" or not SB.GetNumSpellBookSkillLines then
+        out[1] = { label = "(spellbook not readable)", run = function() end }
+        return out
+    end
+    local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+    for i = 1, SB.GetNumSpellBookSkillLines() or 0 do
+        local line = SB.GetSpellBookSkillLineInfo(i)
+        if type(line) == "table" and not line.shouldHide then
+            local first = (line.itemIndexOffset or 0) + 1
+            for slot = first, first + (line.numSpellBookItems or 0) - 1 do
+                local info = SB.GetSpellBookItemInfo(slot, bank)
+                local low = SB.IsSpellBookItemLowRank and SB.IsSpellBookItemLowRank(slot, bank)
+                if type(info) == "table" and info.spellID and not info.isPassive and not low
+                    and info.itemType ~= 2 and info.itemType ~= 4 then
+                    local label = info.name or "?"
+                    if info.subName and info.subName ~= "" then label = label .. " (" .. info.subName .. ")" end
+                    out[#out + 1] = {
+                        label = label, icon = info.iconID,
+                        run = function()
+                            local pad = _G.DaylightUI and _G.DaylightUI.Pad
+                            if not (pad and pad.BindAction) or InCombatLockdown() then return end
+                            pad.BindAction({ icon = info.iconID, name = label,
+                                pickup = function() SB.PickupSpellBookItem(slot, bank) end })
+                        end,
+                        direct = { spell = info.spellID },
+                    }
+                end
+            end
+        end
+    end
+    if #out == 0 then out[1] = { label = "(no spells found)", run = function() end } end
+    return out
+end
+
 ---------------------------------------------------------------------------
 -- Any other button (R3, L3, touchpad, paddles...): a secure button of ours
 -- does the entry; the controller key is bound to it. Bar buttons (D-pad,
@@ -191,7 +229,13 @@ end
 
 local function setDirect(key, d)
     local b, name = keyButtonFor(key)
-    if d.item then
+    b:SetAttribute("spell", nil)
+    if d.spell then
+        b:SetAttribute("type", "spell")
+        b:SetAttribute("spell", d.spell)
+        b:SetAttribute("item", nil)
+        b:SetAttribute("macrotext", nil)
+    elseif d.item then
         b:SetAttribute("type", "item")
         b:SetAttribute("item", d.item)
         b:SetAttribute("macrotext", nil)
@@ -209,7 +253,7 @@ local function bindDirect(key, it)
     SetBinding(key, "CLICK " .. name .. ":LeftButton")
     SaveBindings(GetCurrentBindingSet())
     DP.char.keys = DP.char.keys or {}
-    DP.char.keys[key] = { label = it.label, item = it.direct.item, macrotext = it.direct.macrotext }
+    DP.char.keys[key] = { label = it.label, spell = it.direct.spell, item = it.direct.item, macrotext = it.direct.macrotext }
     DP.Print(it.label .. " is on " .. (GetBindingText(key) or key) .. ".")
 end
 
@@ -225,8 +269,18 @@ local capture = CreateFrame("Frame", nil, UIParent)
 capture:Hide()
 capture:SetScript("OnGamePadButtonDown", function(self, key)
     local it = self.item
+    -- Triggers are held to pick a layer for L1 / R1: keep waiting.
+    if key == "PADLTRIGGER" or key == "PADRTRIGGER" then return end
     self:Hide()
     self:EnableGamePadButton(false)
+    if (key == "PADLSHOULDER" or key == "PADRSHOULDER") and it and DP.Shoulders then
+        local lt = IsKeyDown(GetBindingKey("GAMEPADLEFTMOD", 1) or "PADLTRIGGER") == true
+        local rt = IsKeyDown(GetBindingKey("GAMEPADRIGHTMOD", 1) or "PADRTRIGGER") == true
+        local layer = (lt and rt) and "both" or lt and "lt" or rt and "rt" or "n"
+        DP.Shoulders.Assign(key == "PADLSHOULDER" and "L" or "R", layer, it)
+        Binds.Hide()
+        return
+    end
     if key == "PAD2" or not it then
         if Binds.Recapture then Binds.Recapture("cancelled") end
         return
@@ -251,7 +305,7 @@ end
 -- The list window (controller first, mouse works too).
 ---------------------------------------------------------------------------
 local ROWS, ROW_H, WIDTH = 12, 26, 340
-local HINT = "Cross: bar button   Triangle: other button (R3...)   Circle: back"
+local HINT = "Cross: bar   Triangle: other button (L1/R1 + triggers, R3...)   Circle: back"
 local win, rows, items, sel, offset, page
 local keys -- override-binding owner
 
@@ -265,6 +319,9 @@ local function topItems()
             end, direct = { macrotext = body } }
         end
     end
+    out[#out + 1] = { label = "Spells...", icon = "Interface\\Icons\\INV_Misc_Book_11", sub = true, run = function()
+        Binds.Show("spells")
+    end }
     out[#out + 1] = { label = "Items in bags...", icon = "Interface\\Icons\\INV_Misc_Bag_10", sub = true, run = function()
         Binds.Show("items")
     end }
@@ -304,7 +361,8 @@ local function paint()
             r:Hide()
         end
     end
-    win.title:SetText(page == "mounts" and "Bind a mount" or page == "items" and "Bind an item" or "Bind to controller")
+    win.title:SetText(page == "mounts" and "Bind a mount" or page == "items" and "Bind an item"
+        or page == "spells" and "Bind a spell" or "Bind to controller")
 end
 
 local function move(d)
@@ -324,7 +382,7 @@ local function pick(i)
 end
 
 local function back()
-    if page == "mounts" or page == "items" then Binds.Show("top") else Binds.Hide() end
+    if page == "mounts" or page == "items" or page == "spells" then Binds.Show("top") else Binds.Hide() end
 end
 
 local function keyButton(name, fn)
@@ -386,7 +444,7 @@ local function build()
         local it = items[sel]
         if not (it and it.direct) then return end
         ClearOverrideBindings(keys)
-        win.hint:SetText("Press the button for: " .. it.label .. "   (Circle: cancel)")
+        win.hint:SetText("Hold triggers if wanted, press the button for: " .. it.label .. "   (Circle: cancel)")
         Binds.StartCapture(it)
     end)
     win:Hide()
@@ -415,7 +473,8 @@ function Binds.Show(which)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     build()
     page = which or "top"
-    items = page == "mounts" and mountItems() or page == "items" and bagItems() or topItems()
+    items = page == "mounts" and mountItems() or page == "items" and bagItems()
+        or page == "spells" and spellItems() or topItems()
     sel, offset = 1, 0
     paint()
     win:Show()
