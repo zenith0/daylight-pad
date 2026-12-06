@@ -13,13 +13,19 @@ local Compact = {}
 DP.Compact = Compact
 
 local LAYER_BARS = { [0] = "topBar", "leftBar", "rightBar", "bottomBar" }
-local LAYER_KEYS = { [1] = { "PADLTRIGGER" }, [2] = { "PADRTRIGGER" }, [3] = { "PADLTRIGGER", "PADRTRIGGER" } }
+local LAYER_KEYS = { [1] = { "PADLTRIGGER" }, [2] = { "PADRTRIGGER" }, [3] = { "PADLTRIGGER", "PADRTRIGGER" },
+    [4] = { "PADLSHOULDER" }, [5] = { "PADRSHOULDER" } }
+-- The game's L1 / R1 target bars (shown while the shoulder is held): layer 4 / 5 here.
+local TARGET_BARS = { [4] = { "friendlyTargetingBar", "FriendlyTargetingActionBar" },
+    [5] = { "hostileTargetingBar", "HostileTargetingActionBar" } }
+local TARGET_BUTTONS = { "dpadLeftButton", "dpadTopButton", "dpadRightButton", "dpadBottomButton",
+    "faceLeftButton", "faceTopButton", "faceRightButton", "faceBottomButton" }
 -- Game button order per bar: D-pad left/up/right/down, then face X/Y/B/A.
 local PAD_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
 local CELL, GAP = 36, 3
 local GLYPH = 15
 local RANGE_EVERY = 0.2
-local STEP_ASIDE = { "shortcutsBar", "friendlyTargetingBar", "hostileTargetingBar" }
+local STEP_ASIDE = { "shortcutsBar" }
 
 local holder, body, cells, label
 local comboCells = {}         -- L1, R1, L3, R3, Create, Options (Combo.lua)
@@ -170,10 +176,17 @@ local function setBarAlpha(bar, a)
     settingAlpha = false
 end
 
--- The game's four layer bars, and its L1 / R1 target marks beside them.
+local function targetBar(u, l)
+    local names = TARGET_BARS[l]
+    return names and (u.actionBars[names[1]] or u[names[2]]) or nil
+end
+
+-- The game's four layer bars, its L1 / R1 target bars, and the class buttons beside them.
 local function gameParts(u)
     local list = {}
     for _, key in pairs(LAYER_BARS) do list[#list + 1] = u.actionBars[key] end
+    list[#list + 1] = targetBar(u, 4)
+    list[#list + 1] = targetBar(u, 5)
     list[#list + 1] = u.LeftClassAction
     list[#list + 1] = u.RightClassAction
     return list
@@ -569,7 +582,7 @@ local function showLabel(l)
     else
         label.a:Hide(); label.b:Hide(); label.plus:Hide()
         label.text:SetPoint("CENTER")
-        label.text:SetText(({ "LT", "RT", "LT+RT" })[l])
+        label.text:SetText(({ "LT", "RT", "LT+RT", "L1", "R1" })[l])
     end
     label:Show()
 end
@@ -674,6 +687,25 @@ local function paintCell(c, b)
     paintProc(c, slot)
 end
 
+-- One button of the game's L1 / R1 target bar: a unit (portrait) or a game action.
+local function paintTarget(c, b)
+    local kind = b and b.GetAttribute and b:GetAttribute("type")
+    if kind ~= "target" then return paintCell(c, b) end
+    c.slot = nil
+    c.count:SetText("")
+    c.cd:Clear(); c.chargeCd:Clear()
+    if c.proc then c.proc = false; setEdge(c, false) end
+    local u = b:GetAttribute("unit")
+    if type(u) == "string" and UnitExists(u) then
+        SetPortraitTexture(c.icon, u)
+        c.icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
+        c.icon:SetVertexColor(1, 1, 1); c.icon:SetAlpha(1)
+        c.icon:Show()
+    else
+        c.icon:Hide()
+    end
+end
+
 -- What a combo key does for the mix held now: spell / item / macro / game command.
 local function comboSpell(d)
     if d.spell then return d.spell end
@@ -732,13 +764,23 @@ local function refresh()
     dirty = false
     local u = unit()
     if not u then return end
-    local bar = u.actionBars[LAYER_BARS[layer]]
-    bar = type(bar) == "table" and shownBar(u, bar)
     wipe(btnToCell)
-    for i, c in ipairs(cells) do
-        local b = bar and gameButton(bar, i) or nil
-        if b then btnToCell[b] = c end
-        paintCell(c, b)
+    local tbar = TARGET_BARS[layer] and targetBar(u, layer)
+    if tbar then
+        for i, c in ipairs(cells) do
+            local b = tbar[TARGET_BUTTONS[i]]
+            if type(b) ~= "table" then b = nil end
+            if b then btnToCell[b] = c end
+            paintTarget(c, b)
+        end
+    else
+        local bar = u.actionBars[LAYER_BARS[layer]]
+        bar = type(bar) == "table" and shownBar(u, bar)
+        for i, c in ipairs(cells) do
+            local b = bar and gameButton(bar, i) or nil
+            if b then btnToCell[b] = c end
+            paintCell(c, b)
+        end
     end
     -- Square on the bare layer is ours while an enemy is targeted (Square.lua).
     local sq = DP.Square
@@ -860,6 +902,14 @@ end
 local function onUpdate(_, elapsed)
     if not active then return end
     local l = heldLayer()
+    -- No trigger held: the game's L1 / R1 target bar, when it shows, is our layer.
+    local u0 = l == 0 and unit()
+    if u0 then
+        for tl in pairs(TARGET_BARS) do
+            local tb = targetBar(u0, tl)
+            if type(tb) == "table" and tb:IsVisible() then l = tl break end
+        end
+    end
     if l ~= layer then
         layer = l
         dirty = true
@@ -1053,38 +1103,3 @@ end)
 
 
 
--- (diag, temporary) what each L1 / R1 targeting button shows.
-do
-    local done = {}
-    local NAMES = { "dpadLeftButton", "dpadTopButton", "dpadRightButton", "dpadBottomButton",
-        "faceLeftButton", "faceTopButton", "faceRightButton", "faceBottomButton" }
-    local function dumpBar(tag, bar)
-        local out = (next(done) and done.fresh) and DP.char.diag2 or {}
-        done.fresh = true
-        for _, n in ipairs(NAMES) do
-            local b = bar[n]
-            if b then
-                local a = function(k) return tostring(b:GetAttribute(k)) end
-                out[#out + 1] = string.format("%s.%s type=%s unit=%s spell=%s action=%s macro=%s item=%s", tag, n,
-                    a("type"), a("unit"), a("spell"), a("action"), a("macrotext"), a("item"))
-                for k, v in pairs(b) do
-                    if type(k) == "string" and type(v) == "table" and type(v.GetObjectType) == "function"
-                        and v:GetObjectType() == "Texture" and v:IsVisible() and v:GetAlpha() > 0 then
-                        out[#out + 1] = string.format("    .%s tex=%s atlas=%s", k, tostring(v:GetTexture()), tostring(v:GetAtlas()))
-                    end
-                end
-            end
-        end
-        DP.char.diag2 = out
-    end
-    CreateFrame("Frame"):SetScript("OnUpdate", function()
-        local u = unit()
-        if not u or not DP.char then return end
-        for key, name in pairs({ PADLSHOULDER = "FriendlyTargetingActionBar", PADRSHOULDER = "HostileTargetingActionBar" }) do
-            if not done[key] and IsKeyDown(key) == true then
-                done[key] = true
-                C_Timer.After(1, function() if u[name] then dumpBar(name, u[name]) end end)
-            end
-        end
-    end)
-end
