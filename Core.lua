@@ -251,7 +251,8 @@ do
     local f = CreateFrame("Frame")
     f:SetScript("OnUpdate", function()
         local down = IsKeyDown("PADFORWARD") == true
-        if down and not wasDown then
+        -- only Options alone counts (R2+Options and other mixes are spells)
+        if down and not wasDown and not (DP.Combo and DP.Combo.Held() ~= 0) then
             local now = GetTime()
             presses[#presses + 1] = now
             while presses[1] and now - presses[1] > WINDOW do table.remove(presses, 1) end
