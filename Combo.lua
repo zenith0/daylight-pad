@@ -115,6 +115,16 @@ end
 local OLD_LAYER = { n = 0, lt = 4, rt = 8, both = 12 }
 local function migrate()
     local c = store()
+    if not DP.char.fixShoulderAlone then
+        DP.char.fixShoulderAlone = true
+        for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER" }) do
+            local d = c[key] and c[key][0]
+            if d and not d.command then
+                DP.Print((d.label or "?") .. " was taken off " .. Combo.LABEL[key] .. " alone: " .. Combo.LABEL[key] .. " targets again.")
+                c[key][0] = nil
+            end
+        end
+    end
     local sh = DP.char.shoulders
     if sh then
         for side, key in pairs({ L = "PADLSHOULDER", R = "PADRSHOULDER" }) do
@@ -160,7 +170,8 @@ local tried = {}
 
 -- What a key did before DaylightPad: kept for "alone" when nothing of ours is there.
 -- Options' controller default is the game menu (it was taken before this was saved).
-local ORIG_DEFAULT = { PADFORWARD = "TOGGLEGAMEMENU" }
+local ORIG_DEFAULT = { PADFORWARD = "TOGGLEGAMEMENU",
+    PADLSHOULDER = "GAMEPADLEFTTARGETMODIFIER", PADRSHOULDER = "GAMEPADRIGHTTARGETMODIFIER" }
 local function origCommand(key)
     local o = DP.char.orig and DP.char.orig[key] or ORIG_DEFAULT[key]
     if o and o ~= "" and not o:find("^CLICK ") then return o end
@@ -180,26 +191,44 @@ end
 -- (Tried first: triggers as emulated Shift / Ctrl - in controller mode the game
 -- never reports them held, so that couldn't work.)
 local swapOwner = CreateFrame("Frame")
-local swapKeys = {}  -- key -> true
-local swapped = false
-local function setSwap(on)
-    if InCombatLockdown() or on == swapped then return end
-    swapped = on
+local swapKeys = {}  -- key -> its game command
+local swapOn = {}    -- key -> switched to our button now
+-- Hold modifiers of the game (L1 / R1 targeting) stay the game's in a fight:
+-- targeting matters more there than the mixes.
+local KEEP_IN_FIGHT = { GAMEPADLEFTTARGETMODIFIER = true, GAMEPADRIGHTTARGETMODIFIER = true }
+local function applySwap(want)
+    if InCombatLockdown() then return end
+    local changed = false
+    for key in pairs(swapKeys) do
+        if (want[key] or false) ~= (swapOn[key] or false) then changed = true end
+    end
+    for key in pairs(swapOn) do if not swapKeys[key] then changed = true end end
+    if not changed then return end
+    wipe(swapOn)
     ClearOverrideBindings(swapOwner)
-    if on then
-        for key in pairs(swapKeys) do SetOverrideBindingClick(swapOwner, true, key, "DPKey_" .. key, "LeftButton") end
+    for key in pairs(swapKeys) do
+        if want[key] then
+            swapOn[key] = true
+            SetOverrideBindingClick(swapOwner, true, key, "DPKey_" .. key, "LeftButton")
+        end
     end
 end
+local want = {}
 swapOwner:SetScript("OnUpdate", function()
-    if next(swapKeys) == nil then return end
-    -- the bind window owns the buttons while open
-    setSwap(not DP.bindOpen and Combo.Held() ~= 0)
+    if next(swapKeys) == nil and next(swapOn) == nil then return end
+    wipe(want)
+    if not DP.bindOpen then
+        -- a key's own press doesn't count: holding L1 is L1's own targeting
+        for key in pairs(swapKeys) do want[key] = Combo.Held(key) ~= 0 end
+    end
+    applySwap(want)
 end)
 DP.On("PLAYER_REGEN_DISABLED", function()
-    -- last chance before the fight: mixes over "alone"
-    if next(swapKeys) then swapped = false; setSwap(true) end
+    -- last chance before the fight: mixes over "alone", except the game's targeting holds
+    wipe(want)
+    for key, cmd in pairs(swapKeys) do want[key] = not KEEP_IN_FIGHT[cmd] end
+    applySwap(want)
 end)
-DP.On("PLAYER_REGEN_ENABLED", function() swapped = true; setSwap(Combo.Held() ~= 0) end)
 
 -- Undo the Shift / Ctrl try (GamePadEmulateCtrl was "none" before it).
 local function undoEmulation()
@@ -246,7 +275,7 @@ function Combo.Sync()
                     if states[m] then mixes = true end
                 end
                 setState(b, 0, nil)
-                if mixes then swapKeys[key] = true end
+                if mixes then swapKeys[key] = cmd end
                 DP.FreeKey(key)
             end
             for m = 0, cmd and -1 or 15 do

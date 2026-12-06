@@ -578,7 +578,7 @@ local function placeOn(key, m)
     if BAR_INDEX[key] then
         local layer = LAYER_OF_MIX[m]
         if not layer then
-            DP.Print("D-pad and face buttons mix with L2 / R2 only.")
+            DP.Print("D-pad and face buttons mix with L2 / R2 only (with L1 / R1 held they're the game's targeting).")
             return
         end
         local slot, why = barSlot(layer, BAR_INDEX[key])
@@ -611,7 +611,11 @@ local function placePress(key, down)
         end
         return
     end
-    if down then placeOn(key, Combo.Held()) end
+    if down then
+        -- any other press while L1 / R1 is held: their release must not place too
+        placed = true
+        placeOn(key, Combo.Held())
+    end
 end
 
 local function navButton(name, fn, both)
