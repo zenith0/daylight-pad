@@ -243,3 +243,28 @@ DP.Command("perf", "measure 5 seconds of DaylightPad work (and addon CPU, if the
         end
     end)
 end)
+
+-- Options pressed 3 times quickly: reload the UI. Options stays the game menu: the
+-- menu opening / closing is watched (only while the Options button is down, so
+-- Escape never counts).
+do
+    local presses, WINDOW = {}, 1.2
+    local function count()
+        if not (IsKeyDown("PADFORWARD") == true) then return end
+        local now = GetTime()
+        presses[#presses + 1] = now
+        while presses[1] and now - presses[1] > WINDOW do table.remove(presses, 1) end
+        if #presses >= 3 then
+            wipe(presses)
+            ReloadUI()
+        end
+    end
+    local function hook()
+        local m = _G.GameMenuFrame
+        if not m or DP.menuHooked then return end
+        DP.menuHooked = true
+        m:HookScript("OnShow", count)
+        m:HookScript("OnHide", count)
+    end
+    DP.On("PLAYER_ENTERING_WORLD", hook)
+end
