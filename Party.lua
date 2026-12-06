@@ -143,11 +143,53 @@ local function showBadge(on)
     if badge then badge:SetShown(on) end
 end
 
+---------------------------------------------------------------------------
+-- Test mode (/dui test): Daylight's sample party frames can't be targeted,
+-- so the D-pad only walks the outline over them.
+---------------------------------------------------------------------------
+local previews = {}   -- sample party frame -> unit
+local testIndex = 0
+
+local function testMode()
+    return _G.DaylightUI and _G.DaylightUI.testMode == true
+end
+
+local function previewOrder()
+    local list = {}
+    for frame in pairs(previews) do
+        if frame:IsVisible() then
+            local x, y = frame:GetCenter()
+            if x and y then list[#list + 1] = { frame = frame, x = x, y = y } end
+        end
+    end
+    table.sort(list, function(a, b)
+        if math.abs(a.y - b.y) > 4 then return a.y > b.y end
+        return a.x < b.x
+    end)
+    return list
+end
+
+local function accent()
+    local API = DP.API
+    if API and API.Accent then return API.Accent() end
+    return 0.3, 1, 0.4
+end
+
 function Party.Paint()
     local on = toggle:GetAttribute("dpad-on") == true
     for _, m in pairs(marks) do m:Hide() end
     showBadge(on)
     if not on then return end
+    if testMode() then
+        local list = previewOrder()
+        local pick = list[testIndex]
+        local m = pick and markFor(pick.frame)
+        if m then
+            m:SetBackdropBorderColor(accent())
+            m:Show()
+        end
+        return
+    end
     local API = DP.API
     if not (API and API.Frames) then return end
     local r, g, b = 0.3, 1, 0.4
@@ -162,6 +204,19 @@ function Party.Paint()
         end
     end
 end
+
+local function testStep(dir)
+    return function(_, _, down)
+        if not down or not testMode() then return end
+        local n = #previewOrder()
+        if n == 0 then return end
+        testIndex = testIndex + dir
+        if testIndex > n then testIndex = 1 elseif testIndex < 1 then testIndex = n end
+        Party.Paint()
+    end
+end
+prev:HookScript("OnClick", testStep(-1))
+next_:HookScript("OnClick", testStep(1))
 
 toggle:HookScript("OnAttributeChanged", function(_, name)
     if name == "dpad-on" then
@@ -188,6 +243,15 @@ function Party.OnDaylightReady()
             if kind == "party" then Party.Sync(); Party.Paint() end
         end, "DaylightPad")
         API.On("FramePlaced", function() Party.Sync() end, "DaylightPad")
+        local function note(kind, frame, unit, isPreview)
+            if kind == "party" and isPreview then previews[frame] = unit end
+        end
+        API.On("FrameMade", note, "DaylightPad")
+        API.On("FrameUnitChanged", note, "DaylightPad")
+        API.On("FrameRemoved", function(kind, frame, _, isPreview)
+            if kind == "party" and isPreview then previews[frame] = nil end
+        end, "DaylightPad")
+        API.On("TestModeChanged", function() testIndex = 0; Party.Paint() end, "DaylightPad")
     end
     Party.Sync()
 end
