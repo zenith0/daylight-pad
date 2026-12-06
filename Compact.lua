@@ -1030,3 +1030,46 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
         end
     end
 end)
+
+-- (diag, temporary) what the client offers about the stance bar override.
+DP.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(8, function()
+        local out = {}
+        for _, t in ipairs({ { "C_ActionBar", C_ActionBar }, { "C_GamePad", C_GamePad }, { "C_Gamepad", _G.C_Gamepad } }) do
+            if type(t[2]) == "table" then
+                for k in pairs(t[2]) do
+                    if k:find("Stance") or k:find("Override") or k:find("Bonus") or k:find("Gamepad") or k:find("Possess") then
+                        out[#out + 1] = t[1] .. "." .. k
+                    end
+                end
+            end
+        end
+        for k, v in pairs(_G) do
+            if type(k) == "string" and (k:find("StanceBarOverride") or k:find("GAMEPAD_STANCE")) then
+                out[#out + 1] = "_G." .. k .. " (" .. type(v) .. ")"
+            end
+        end
+        local u = unit()
+        if u then
+            for k, v in pairs(u) do
+                if type(k) == "string" and (k:lower():find("stance") or k:lower():find("override")) then
+                    out[#out + 1] = "unit." .. k .. " (" .. type(v) .. ")"
+                end
+            end
+            local sb = u.actionBars.stanceBar
+            if type(sb) == "table" then
+                local slots = {}
+                for i = 1, 8 do local b = gameButton(sb, i); slots[i] = tostring(b and slotOrCalc(b)) end
+                out[#out + 1] = "stanceBar slots: " .. table.concat(slots, " ")
+                for k, v in pairs(sb) do
+                    if type(v) ~= "table" and type(v) ~= "function" then out[#out + 1] = "  stanceBar." .. k .. "=" .. tostring(v) end
+                end
+            end
+        end
+        for _, cv in ipairs({ "GamepadStanceBarOverride", "GamePadStanceBarOverride", "gamepadStanceBarOverride" }) do
+            local ok, v = pcall(GetCVar, cv)
+            out[#out + 1] = "cvar " .. cv .. " = " .. tostring(ok and v)
+        end
+        DP.char.diag = out
+    end)
+end)
