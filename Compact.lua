@@ -213,7 +213,12 @@ end
 -- /dpad glyphs: what the game hands out for the button pictures (saved for a look).
 local function setGlyph(tex, fs, key)
     local atlas = glyphAtlas(key)
-    if atlas then
+    if DP.ARROW[key] then
+        tex:SetTexture(DP.ARROW[key])
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:Show()
+        fs:SetText("")
+    elseif atlas then
         tex:SetAtlas(atlas)
         tex:Show()
         fs:SetText("")

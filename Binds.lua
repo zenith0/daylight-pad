@@ -391,6 +391,7 @@ local function realKey(k)
     return k
 end
 local function glyphText(k, size)
+    if DP.ARROW[k] then return "|T" .. DP.ARROW[k] .. ":" .. (size or 16) .. ":" .. (size or 16) .. "|t" end
     local atlas = glyphAtlas(realKey(k))
     if atlas and CreateAtlasMarkup then return CreateAtlasMarkup(atlas, size or 16, size or 16) end
     return BTN_LABEL[k] or k
@@ -676,7 +677,8 @@ local function build()
             c.glyph:SetSize(16, 16)
             c.glyph:SetPoint("TOPLEFT", -5, 5)
             local a = glyphAtlas(s.key)
-            if a then c.glyph:SetAtlas(a) else
+            if DP.ARROW[s.key] then c.glyph:SetTexture(DP.ARROW[s.key])
+            elseif a then c.glyph:SetAtlas(a) else
                 local t = text(c, "tiny", "LEFT")
                 t:SetPoint("TOPLEFT", 1, -1)
                 t:SetText(BTN_LABEL[s.key] or s.key)

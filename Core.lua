@@ -11,6 +11,13 @@ DP.commands = {}
 DP.DEFAULTS = { compact = true, squareAttack = true }
 local DUI = _G.DaylightUI
 DP.API = DUI and DUI.API
+-- D-pad marks: plain white arrows (the game's PlayStation D-pad pictures are boxes).
+DP.ARROW = {
+    PADDLEFT = "Interface\\AddOns\\DaylightPad\\Media\\arrow-left.png",
+    PADDUP = "Interface\\AddOns\\DaylightPad\\Media\\arrow-up.png",
+    PADDRIGHT = "Interface\\AddOns\\DaylightPad\\Media\\arrow-right.png",
+    PADDDOWN = "Interface\\AddOns\\DaylightPad\\Media\\arrow-down.png",
+}
 DP.me = DP.API and DP.API.For(ADDON)
 if DUI and DUI.RegisterPlugin then
     DUI:RegisterPlugin(ADDON, {
