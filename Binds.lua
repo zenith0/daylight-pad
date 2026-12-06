@@ -192,13 +192,9 @@ local function spellItems()
                     local label = info.name or "?"
                     if info.subName and info.subName ~= "" then label = label .. " (" .. info.subName .. ")" end
                     out[#out + 1] = {
-                        label = label, icon = info.iconID,
-                        run = function()
-                            local pad = _G.DaylightUI and _G.DaylightUI.Pad
-                            if not (pad and pad.BindAction) or InCombatLockdown() then return end
-                            pad.BindAction({ icon = info.iconID, name = label,
-                                pickup = function() SB.PickupSpellBookItem(slot, bank) end })
-                        end,
+                        label = label, icon = info.iconID, place = true,
+                        spellID = info.spellID, name = info.name,
+                        pickup = function() SB.PickupSpellBookItem(slot, bank) end,
                         direct = { spell = info.spellID },
                     }
                 end
@@ -206,6 +202,103 @@ local function spellItems()
         end
     end
     if #out == 0 then out[1] = { label = "(no spells found)", run = function() end } end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Where things sit: game bar slot per layer/button, and spells grouped by binding.
+---------------------------------------------------------------------------
+local LAYERS = { "n", "lt", "rt", "both" }
+local LAYER_BAR = { n = "topBar", lt = "leftBar", rt = "rightBar", both = "bottomBar" }
+local LAYER_PREFIX = { n = "", lt = "L2+", rt = "R2+", both = "L2+R2+" }
+local BAR_GROUP = { n = "Normal", lt = "L2", rt = "R2", both = "L2+R2" }
+-- game bar button order: D-pad left, up, right, down, then Square, Triangle, Circle, Cross
+local BTN_NAME = { "Left", "Up", "Right", "Down", "Square", "Triangle", "Circle", "Cross" }
+local PLACE_KEYS = { PADDLEFT = 1, PADDUP = 2, PADDRIGHT = 3, PADDDOWN = 4, PAD3 = 5, PAD4 = 6, PAD2 = 7, PAD1 = 8 }
+local GROUPS = { "Normal", "L2", "R2", "L2+R2",
+    "L1", "L2+L1", "R2+L1", "L2+R2+L1", "R1", "L2+R1", "R2+R1", "L2+R2+R1", "Other buttons" }
+local KEY_LABEL = { PADRSTICK = "R3", PADLSTICK = "L3", PADBACK = "Touchpad", PADFORWARD = "Options",
+    PADSOCIAL = "Create", PADPADDLE1 = "Paddle 1", PADPADDLE2 = "Paddle 2" }
+
+local function barSlot(layer, i)
+    local main = _G.GamepadMainActionBarFrame
+    local bars = main and main.PageUnit and main.PageUnit.actionBars
+    local bar = bars and bars[LAYER_BAR[layer]]
+    if not bar then return nil end
+    local b = bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(i) or (bar.actionButtons and bar.actionButtons[i])
+    local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action")))
+    if type(slot) == "number" and slot > 0 then return slot end
+end
+
+local function plain(v) return not (issecretvalue and issecretvalue(v)) end
+local function spellKey(id)
+    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    return (type(n) == "string" and plain(n)) and n or id
+end
+
+-- spell name -> list of { group, button }
+local function whereBound()
+    local out = {}
+    local function add(id, group, btn)
+        if not (id and plain(id)) then return end
+        local k = spellKey(id)
+        out[k] = out[k] or {}
+        table.insert(out[k], { group = group, btn = btn })
+    end
+    for _, layer in ipairs(LAYERS) do
+        for i = 1, 8 do
+            local slot = barSlot(layer, i)
+            if slot then
+                local kind, id = GetActionInfo(slot)
+                if plain(kind) and kind == "spell" then add(id, BAR_GROUP[layer], { i = i, name = BTN_NAME[i] }) end
+            end
+        end
+    end
+    local sh = DP.char and DP.char.shoulders
+    for _, side in ipairs({ "L", "R" }) do
+        for _, layer in ipairs(LAYERS) do
+            local d = sh and sh[side] and sh[side][layer]
+            if d and d.spell then add(d.spell, LAYER_PREFIX[layer] .. side .. "1") end
+        end
+    end
+    for key, d in pairs(DP.char and DP.char.keys or {}) do
+        if d.spell then add(d.spell, "Other buttons", { i = 0, name = KEY_LABEL[key] or key }) end
+    end
+    return out
+end
+
+-- Spells clustered by binding; a spell on several buttons shows in each group. Unbound at the end.
+local function groupedSpells()
+    local spells = spellItems()
+    if not spells[1] or not spells[1].place then return spells end
+    local where = whereBound()
+    local groups, unbound = {}, {}
+    for _, sp in ipairs(spells) do
+        local list = where[spellKey(sp.spellID)] or (sp.name and where[sp.name])
+        if list then
+            for _, w in ipairs(list) do
+                groups[w.group] = groups[w.group] or {}
+                local row = setmetatable({ label = w.btn and (sp.label .. "  -  " .. w.btn.name) or sp.label,
+                    order = w.btn and w.btn.i or 0 }, { __index = sp })
+                table.insert(groups[w.group], row)
+            end
+        else
+            unbound[#unbound + 1] = sp
+        end
+    end
+    local out = {}
+    for _, g in ipairs(GROUPS) do
+        local rows = groups[g]
+        if rows then
+            table.sort(rows, function(a, b) return a.order < b.order end)
+            out[#out + 1] = { label = g, header = true }
+            for _, r in ipairs(rows) do out[#out + 1] = r end
+        end
+    end
+    if #unbound > 0 then
+        out[#out + 1] = { label = "Not bound", header = true }
+        for _, r in ipairs(unbound) do out[#out + 1] = r end
+    end
     return out
 end
 
@@ -309,6 +402,8 @@ end
 ---------------------------------------------------------------------------
 local ROWS, ROW_H, WIDTH = 12, 26, 340
 local HINT = "Cross: bind   Triangle: other buttons (L1/R1, R3...)   Circle: back"
+local PLACE_HINT = "Hold L2 / R2 (or none) and press a D-pad, face, L1 or R1 button.   Options: cancel"
+local placing -- spell waiting for a button combo
 local win, rows, items, sel, offset, page
 local keys -- override-binding owner
 
@@ -386,16 +481,17 @@ local function paint()
     for i = 1, ROWS do
         local r, it = rows[i], items[offset + i]
         if it then
-            r.text:SetText(it.label)
+            r.text:SetText(it.header and ("|cffffd100" .. it.label .. "|r") or it.label)
+            r.text:SetPoint("LEFT", r.icon, "RIGHT", it.header and (-(ROW_H - 6)) or 8, 0)
             r.icon:SetTexture(it.icon)
-            r.icon:SetShown(it.icon ~= nil)
-            r.lit:SetShown(offset + i == sel)
+            r.icon:SetShown(it.icon ~= nil and not it.header)
+            r.lit:SetShown(offset + i == sel and not it.header)
             r:Show()
         else
             r:Hide()
         end
     end
-    win.title:SetText(page == "keys" and ("Button for: " .. (pending and pending.label or "?"))
+    win.title:SetText(placing and ("Press the button for: " .. placing.label) or page == "keys" and ("Button for: " .. (pending and pending.label or "?"))
         or page == "mounts" and "Bind a mount" or page == "items" and "Bind an item"
         or page == "spells" and "Bind a spell" or "Bind to controller")
 end
@@ -403,6 +499,11 @@ end
 local function move(d)
     if #items == 0 then return end
     sel = (sel - 1 + d) % #items + 1
+    local step = d > 0 and 1 or -1
+    for _ = 1, #items do
+        if not items[sel].header then break end
+        sel = (sel - 1 + step) % #items + 1
+    end
     if sel <= offset then offset = sel - 1 end
     if sel > offset + ROWS then offset = sel - ROWS end
     paint()
@@ -410,7 +511,8 @@ end
 
 local function pick(i)
     local it = items[i or sel]
-    if not it then return end
+    if not it or it.header then return end
+    if it.place then Binds.StartPlace(it) return end
     if it.sub then it.run() return end
     Binds.Hide()
     it.run()
@@ -482,9 +584,13 @@ local function build()
         if not (it and it.direct) then return end
         Binds.ShowKeys(it)
     end)
+    for key in pairs(PLACE_KEYS) do keyButton("DaylightPadPlace_" .. key, function() Binds.PlaceOn(key) end) end
+    keyButton("DaylightPadPlace_PADLSHOULDER", function() Binds.PlaceOn("PADLSHOULDER") end)
+    keyButton("DaylightPadPlace_PADRSHOULDER", function() Binds.PlaceOn("PADRSHOULDER") end)
+    keyButton("DaylightPadPlaceCancel", function() Binds.CancelPlace() end)
     win:Hide()
     tinsert(UISpecialFrames, "DaylightPadBinds") -- Esc closes it
-    win:SetScript("OnHide", function() if not InCombatLockdown() then ClearOverrideBindings(keys) end end)
+    win:SetScript("OnHide", function() placing = nil; if not InCombatLockdown() then ClearOverrideBindings(keys) end end)
 end
 
 local function grabKeys()
@@ -503,20 +609,76 @@ function Binds.ShowKeys(it)
     Binds.Show("keys")
 end
 
+local function heldLayer()
+    local lt = IsKeyDown(GetBindingKey("GAMEPADLEFTMOD", 1) or "PADLTRIGGER") == true
+    local rt = IsKeyDown(GetBindingKey("GAMEPADRIGHTMOD", 1) or "PADRTRIGGER") == true
+    return (lt and rt) and "both" or lt and "lt" or rt and "rt" or "n"
+end
+
+function Binds.StartPlace(it)
+    if InCombatLockdown() then return end
+    placing = it
+    ClearOverrideBindings(keys)
+    for key in pairs(PLACE_KEYS) do SetOverrideBindingClick(keys, true, key, "DaylightPadPlace_" .. key) end
+    SetOverrideBindingClick(keys, true, "PADLSHOULDER", "DaylightPadPlace_PADLSHOULDER")
+    SetOverrideBindingClick(keys, true, "PADRSHOULDER", "DaylightPadPlace_PADRSHOULDER")
+    SetOverrideBindingClick(keys, true, "PADFORWARD", "DaylightPadPlaceCancel")
+    win.hint:SetText(PLACE_HINT)
+    paint()
+end
+
+function Binds.CancelPlace()
+    placing = nil
+    if not (win and win:IsShown()) or InCombatLockdown() then return end
+    win.hint:SetText(HINT)
+    grabKeys()
+    paint()
+end
+
+function Binds.PlaceOn(key)
+    local it = placing
+    if not it or InCombatLockdown() then return end
+    placing = nil
+    local layer = heldLayer()
+    if key == "PADLSHOULDER" or key == "PADRSHOULDER" then
+        if DP.Shoulders then DP.Shoulders.Assign(key == "PADLSHOULDER" and "L" or "R", layer, it) end
+    else
+        local i = PLACE_KEYS[key]
+        local slot = barSlot(layer, i)
+        if not slot then
+            DP.Print("controller bars not found (controller mode on?).")
+        else
+            ClearCursor()
+            it.pickup()
+            PlaceAction(slot)
+            ClearCursor()
+            DP.Print(it.label .. " is on " .. LAYER_PREFIX[layer] .. BTN_NAME[i] .. ".")
+        end
+    end
+    -- show the list again, regrouped, on the same spell
+    C_Timer.After(0.3, function() Binds.Show("spells", it.spellID) end)
+end
+
 function Binds.Recapture()
     if not (win and win:IsShown()) or InCombatLockdown() then return end
     win.hint:SetText(HINT)
     grabKeys()
 end
 
-function Binds.Show(which)
+function Binds.Show(which, focusSpell)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     build()
     page = which or "top"
     if page ~= "keys" then Binds.lastPage = page end
     items = page == "keys" and keyItems() or page == "mounts" and mountItems() or page == "items" and bagItems()
-        or page == "spells" and spellItems() or topItems()
+        or page == "spells" and groupedSpells() or topItems()
+    placing = nil
     sel, offset = 1, 0
+    for i, it in ipairs(items) do
+        if not it.header and (not focusSpell or it.spellID == focusSpell) then sel = i break end
+    end
+    if sel > ROWS then offset = sel - ROWS end
+    win.hint:SetText(page == "spells" and "Cross: place (then press the button)   Triangle: R3 / other   Circle: back" or HINT)
     paint()
     win:Show()
     grabKeys()
@@ -539,15 +701,7 @@ DP.Command("binds", "open the bind list (windows, mounts) for the controller", f
 BINDING_NAME_DAYLIGHTPAD_BINDS = "Open bind list (windows, mounts)"
 
 -- The bind list sits on L2+R2+Triangle by itself (game's LT+RT bar, button 6).
-local function listKeySlot()
-    local main = _G.GamepadMainActionBarFrame
-    local bars = main and main.PageUnit and main.PageUnit.actionBars
-    local bar = bars and bars.bottomBar
-    if not bar then return nil end
-    local b = bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(6) or (bar.actionButtons and bar.actionButtons[6])
-    local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action")))
-    if type(slot) == "number" and slot > 0 then return slot end
-end
+local function listKeySlot() return barSlot("both", 6) end
 
 function Binds.PlaceListKey(force)
     if InCombatLockdown() then return end
