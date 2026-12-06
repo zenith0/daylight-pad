@@ -121,3 +121,26 @@ DP.Command("fixbinds", "put D-pad, face buttons and L2/R2 back to normal", funct
     SaveBindings(GetCurrentBindingSet())
     DP.Print("controller buttons are back to normal.")
 end)
+
+-- Record what the game blocks, so we know which action to change.
+local function noteBlocked(kind)
+    return function(addon, func)
+        if addon ~= ADDON then return end
+        DP.blocked = DP.blocked or {}
+        local line = string.format("%s %s: %s", date("%H:%M:%S"), kind, tostring(func))
+        table.insert(DP.blocked, line)
+        if DP.char then
+            DP.char.blocked = DP.char.blocked or {}
+            table.insert(DP.char.blocked, line)
+            while #DP.char.blocked > 20 do table.remove(DP.char.blocked, 1) end
+        end
+        DP.Print("blocked by the game: " .. tostring(func))
+    end
+end
+DP.On("ADDON_ACTION_FORBIDDEN", noteBlocked("forbidden"))
+DP.On("ADDON_ACTION_BLOCKED", noteBlocked("blocked"))
+DP.Command("blocked", "show what the game blocked", function()
+    local list = DP.char and DP.char.blocked
+    if not list or #list == 0 then DP.Print("nothing blocked so far.") return end
+    for _, l in ipairs(list) do print("  " .. l) end
+end)
