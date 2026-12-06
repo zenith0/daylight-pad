@@ -1031,44 +1031,36 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
     end
 end)
 
--- (diag, temporary) what the client offers about the stance bar override.
+-- (diag, temporary) paging while in a form.
 DP.On("PLAYER_ENTERING_WORLD", function()
     C_Timer.After(8, function()
         local out = {}
-        for _, t in ipairs({ { "C_ActionBar", C_ActionBar }, { "C_GamePad", C_GamePad }, { "C_Gamepad", _G.C_Gamepad } }) do
-            if type(t[2]) == "table" then
-                for k in pairs(t[2]) do
-                    if k:find("Stance") or k:find("Override") or k:find("Bonus") or k:find("Gamepad") or k:find("Possess") then
-                        out[#out + 1] = t[1] .. "." .. k
-                    end
-                end
-            end
-        end
-        for k, v in pairs(_G) do
-            if type(k) == "string" and (k:find("StanceBarOverride") or k:find("GAMEPAD_STANCE")) then
-                out[#out + 1] = "_G." .. k .. " (" .. type(v) .. ")"
-            end
-        end
+        out[#out + 1] = "bonusOffset=" .. tostring(GetBonusBarOffset and GetBonusBarOffset())
+            .. " form=" .. tostring(GetShapeshiftForm and GetShapeshiftForm())
+            .. " cvar=" .. tostring(GetCVar("GamepadStanceBarOverride"))
         local u = unit()
         if u then
-            for k, v in pairs(u) do
-                if type(k) == "string" and (k:lower():find("stance") or k:lower():find("override")) then
-                    out[#out + 1] = "unit." .. k .. " (" .. type(v) .. ")"
+            for _, over in ipairs(u.overrideBars or {}) do
+                out[#out + 1] = "override " .. tostring(over.DisplayName) .. " active=" .. tostring(over.isOverrideBarActive)
+            end
+            for l = 0, 3 do
+                local bar = u.actionBars[LAYER_BARS[l]]
+                local shown = shownBar(u, bar)
+                for _, i in ipairs({ 2 }) do
+                    local b = gameButton(bar, i)
+                    local sb = type(shown) == "table" and gameButton(shown, i)
+                    local function info(x)
+                        if not x then return "-" end
+                        local ok, calc = pcall(x.CalculateAction, x)
+                        local a = x.action
+                        local k1, id1 = GetActionInfo(a or 0)
+                        local k2, id2 = GetActionInfo(calc or 0)
+                        return string.format("action=%s(%s %s) calc=%s(%s %s)", tostring(a), tostring(k1), tostring(id1),
+                            tostring(calc), tostring(k2), tostring(id2))
+                    end
+                    out[#out + 1] = LAYER_BARS[l] .. " up: base " .. info(b) .. " | shown " .. (shown == bar and "same" or info(sb))
                 end
             end
-            local sb = u.actionBars.stanceBar
-            if type(sb) == "table" then
-                local slots = {}
-                for i = 1, 8 do local b = gameButton(sb, i); slots[i] = tostring(b and slotOrCalc(b)) end
-                out[#out + 1] = "stanceBar slots: " .. table.concat(slots, " ")
-                for k, v in pairs(sb) do
-                    if type(v) ~= "table" and type(v) ~= "function" then out[#out + 1] = "  stanceBar." .. k .. "=" .. tostring(v) end
-                end
-            end
-        end
-        for _, cv in ipairs({ "GamepadStanceBarOverride", "GamePadStanceBarOverride", "gamepadStanceBarOverride" }) do
-            local ok, v = pcall(GetCVar, cv)
-            out[#out + 1] = "cvar " .. cv .. " = " .. tostring(ok and v)
         end
         DP.char.diag = out
     end)
