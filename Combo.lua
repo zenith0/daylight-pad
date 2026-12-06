@@ -173,40 +173,53 @@ local function rememberOrig(key)
     end
 end
 
--- L2 / R2 as the game's emulated Shift / Ctrl / Alt, so "CTRL-PADFORWARD" style
--- bindings see them. The cross-bar keeps working (it listens to the triggers too).
-local EMU = { { "ALT", "GamePadEmulateAlt" }, { "CTRL", "GamePadEmulateCtrl" }, { "SHIFT", "GamePadEmulateShift" } }
-local function modOf(trigger, claim)
-    for _, e in ipairs(EMU) do
-        if GetCVar(e[2]) == trigger then return e[1] end
-    end
-    if not claim then return nil end
-    for _, pref in ipairs({ "SHIFT", "CTRL", "ALT" }) do
-        for _, e in ipairs(EMU) do
-            local v = GetCVar(e[2])
-            if e[1] == pref and (v == nil or v == "" or v == "none") then
-                SetCVar(e[2], trigger)
-                DP.Print(trigger .. " now also counts as " .. pref .. " for key bindings (needed for mixes next to a game command).")
-                return pref
-            end
-        end
+-- Keys whose "alone" is a game command (game menu, autorun) but that also have
+-- mixes: bound to the command; while L1 / R1 / L2 / R2 is held (out of a fight)
+-- they're switched to our button. In a fight they stay ours (mixes work, alone
+-- does nothing) - bindings can't change in a fight.
+-- (Tried first: triggers as emulated Shift / Ctrl - in controller mode the game
+-- never reports them held, so that couldn't work.)
+local swapOwner = CreateFrame("Frame")
+local swapKeys = {}  -- key -> true
+local swapped = false
+local function setSwap(on)
+    if InCombatLockdown() or on == swapped then return end
+    swapped = on
+    ClearOverrideBindings(swapOwner)
+    if on then
+        for key in pairs(swapKeys) do SetOverrideBindingClick(swapOwner, true, key, "DPKey_" .. key, "LeftButton") end
     end
 end
--- "CTRL-SHIFT-" style prefix for an L2 / R2 mix (nil if the game can't tell it).
-local function prefixFor(m)
-    local lt, rt = Combo.TriggerKeys()
-    local mods = {}
-    if has(m, 4) then local x = modOf(lt, true); if not x then return nil end; mods[x] = true end
-    if has(m, 8) then local x = modOf(rt, true); if not x then return nil end; mods[x] = true end
-    local p = ""
-    for _, n in ipairs({ "ALT", "CTRL", "SHIFT" }) do if mods[n] then p = p .. n .. "-" end end
-    return p
+swapOwner:SetScript("OnUpdate", function()
+    if next(swapKeys) == nil then return end
+    -- the bind window owns the buttons while open
+    setSwap(not DP.bindOpen and Combo.Held() ~= 0)
+end)
+DP.On("PLAYER_REGEN_DISABLED", function()
+    -- last chance before the fight: mixes over "alone"
+    if next(swapKeys) then swapped = false; setSwap(true) end
+end)
+DP.On("PLAYER_REGEN_ENABLED", function() swapped = true; setSwap(Combo.Held() ~= 0) end)
+
+-- Undo the Shift / Ctrl try (GamePadEmulateCtrl was "none" before it).
+local function undoEmulation()
+    if DP.char.emuUndone then return end
+    DP.char.emuUndone = true
+    if GetCVar("GamePadEmulateCtrl") == "PADRTRIGGER" then SetCVar("GamePadEmulateCtrl", "none") end
+    for _, k in ipairs({ "CTRL-", "SHIFT-", "ALT-", "CTRL-SHIFT-" }) do
+        for _, key in ipairs(Combo.KEYS) do
+            if (GetBindingAction(k .. key) or ""):find("^CLICK DPKey_") then SetBinding(k .. key) end
+        end
+    end
+    SaveBindings(GetCurrentBindingSet())
 end
 
 function Combo.Sync()
     DP.AfterCombat("combo:sync", function()
         if not DP.char then return end
         migrate()
+        undoEmulation()
+        wipe(swapKeys)
         local c = store()
         local lt, rt = Combo.TriggerKeys()
         for key, b in pairs(buttons) do
@@ -221,20 +234,19 @@ function Combo.Sync()
             local cmd = states[0] and states[0].command
             if not cmd and not states[0] and next(states) then cmd = origCommand(key) end
             if cmd then
-                -- A game command alone (game menu, autorun): the key itself is bound to it.
-                -- L2 / R2 mixes go on modifier bindings (CTRL-PADFORWARD...) to our button.
-                local changed = false
-                if GetBindingAction(key) ~= cmd then SetBinding(key, cmd); changed = true end
+                -- A game command alone (game menu, autorun): the key itself is bound to it;
+                -- mixes switch it to our button while held (swapKeys above).
+                if GetBindingAction(key) ~= cmd then
+                    SetBinding(key, cmd)
+                    SaveBindings(GetCurrentBindingSet())
+                end
+                local mixes = false
                 for m = 1, 15 do
                     setState(b, m, states[m])
-                    if states[m] and not has(m, 1) and not has(m, 2) then
-                        local p = prefixFor(m)
-                        local want = "CLICK DPKey_" .. key .. ":LeftButton"
-                        if p and GetBindingAction(p .. key) ~= want then SetBinding(p .. key, want); changed = true end
-                    end
+                    if states[m] then mixes = true end
                 end
                 setState(b, 0, nil)
-                if changed then SaveBindings(GetCurrentBindingSet()) end
+                if mixes then swapKeys[key] = true end
                 DP.FreeKey(key)
             end
             for m = 0, cmd and -1 or 15 do
@@ -269,24 +281,14 @@ function Combo.Assign(key, m, it)
         end
         rememberOrig(key)
         c[key] = c[key] or {}
-        local lost = false
-        for mm in pairs(c[key]) do
-            if has(mm, 1) or has(mm, 2) then c[key][mm] = nil; lost = true end
-        end
         c[key][0] = { label = it.label, icon = it.icon, command = it.command }
         tried[key] = nil
         Combo.Sync()
-        DP.Print(it.label .. " is on " .. Combo.LABEL[key] .. "." .. (lost and " Its L1 / R1 mixes are gone (they can't sit next to a game command)." or ""))
+        DP.Print(it.label .. " is on " .. Combo.LABEL[key] .. ".")
         return
     end
     c[key] = c[key] or {}
-    local cmdAlone = (c[key][0] and c[key][0].command) or (not c[key][0] and next(c[key]) and origCommand(key))
-    if m == 0 then
-        if c[key][0] and c[key][0].command then c[key][0] = nil end
-    elseif cmdAlone and (has(m, 1) or has(m, 2)) then
-        DP.Print(Combo.LABEL[key] .. " alone is a game command: only L2 / R2 mixes work next to it.")
-        return
-    end
+    if m == 0 and c[key][0] and c[key][0].command then c[key][0] = nil end
     c[key][m] = { label = it.label, icon = it.icon, spell = it.direct.spell, item = it.direct.item, macrotext = it.direct.macrotext }
     Combo.Sync()
     local mod = Combo.ModName(m)
@@ -333,21 +335,3 @@ end)
 
 -- Once at login. Not on UPDATE_BINDINGS: SetBinding fires it (loop).
 DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(0.5, Combo.Sync) end)
-
--- /dpad mods: the trigger-as-modifier setup, then 6 s of watching what the game sees held.
-DP.Command("mods", "check L2/R2 as Shift/Ctrl (hold triggers for 6 s after)", function()
-    DP.char.diag = {}
-    local function say(x) DP.Print(x); table.insert(DP.char.diag, x) end
-    for _, e in ipairs(EMU) do say(e[2] .. " = " .. tostring(GetCVar(e[2]))) end
-    for _, k in ipairs({ "PADFORWARD", "SHIFT-PADFORWARD", "CTRL-PADFORWARD", "ALT-PADFORWARD" }) do
-        say(k .. " -> " .. tostring(GetBindingAction(k)))
-    end
-    say("now hold L2, then R2 ...")
-    local f, t, last = CreateFrame("Frame"), 0, nil
-    f:SetScript("OnUpdate", function(self, e)
-        t = t + e
-        local now = string.format("shift=%s ctrl=%s alt=%s", tostring(IsShiftKeyDown()), tostring(IsControlKeyDown()), tostring(IsAltKeyDown()))
-        if now ~= last then last = now; say(now) end
-        if t > 10 then self:SetScript("OnUpdate", nil) say("done.") end
-    end)
-end)

@@ -769,7 +769,9 @@ local function build()
     end)
     win:Hide()
     tinsert(UISpecialFrames, "DaylightPadBinds") -- Esc closes it
+    win:SetScript("OnShow", function() DP.bindOpen = true end)
     win:SetScript("OnHide", function()
+        DP.bindOpen = false
         placing = nil
         if not InCombatLockdown() then ClearOverrideBindings(nav) end
     end)
