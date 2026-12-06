@@ -454,6 +454,7 @@ end
 function DP.OnDaylightReady()
     DP.ready = true
     build()
+    if DP.Party and DP.Party.OnDaylightReady then DP.Party.OnDaylightReady() end
     hookPress()
     local API = DP.API
     if API and API.On then

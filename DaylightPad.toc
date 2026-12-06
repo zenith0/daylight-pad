@@ -2,7 +2,7 @@
 ## Title: DaylightPad (DaylightUI Plugin)
 ## Notes: Controller additions for DaylightUI: compact controller bar, bar mover.
 ## Author: you
-## Version: 0.2.0
+## Version: 0.3.0
 ## Dependencies: DaylightUI
 ## Category: DaylightUI Plugins
 ## Group: DaylightPad
@@ -11,3 +11,4 @@
 Core.lua
 BarMover.lua
 Compact.lua
+Party.lua
