@@ -1,4 +1,4 @@
--- Compact mode: one small D-pad + face set in Daylight style that shows the
+-- Compact mode: one action-bar row in Daylight style (L1 L3, D-pad, face, R3 R1) that shows the
 -- layer you hold (none / LT / RT / LT+RT).
 --
 -- Presses stay the game's: its four layer bars keep working, only made
@@ -16,8 +16,7 @@ local LAYER_BARS = { [0] = "topBar", "leftBar", "rightBar", "bottomBar" }
 local LAYER_KEYS = { [1] = { "PADLTRIGGER" }, [2] = { "PADRTRIGGER" }, [3] = { "PADLTRIGGER", "PADRTRIGGER" } }
 -- Game button order per bar: D-pad left/up/right/down, then face X/Y/B/A.
 local PAD_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
-local CROSS = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 } }
-local CELL, GAP, CROSS_GAP = 36, 3, 22
+local CELL, GAP = 36, 3
 local GLYPH = 15
 local RANGE_EVERY = 0.2
 local STEP_ASIDE = { "shortcutsBar", "friendlyTargetingBar", "hostileTargetingBar" }
@@ -448,26 +447,19 @@ local function setIconState(c, inRange, usable, noMana)
     end
 end
 
+-- One row, like Daylight UI's action bars: L1 L3 | D-pad | face | R3 R1.
+local ROW = { "PADLSHOULDER", "PADLSTICK", 1, 2, 3, 4, 5, 6, 7, 8, "PADRSTICK", "PADRSHOULDER" }
 local function layout()
     local step = CELL + GAP
-    local crossW = step * 2 + CELL
-    holder:SetSize(crossW * 2 + CROSS_GAP, crossW)
-    for i, c in ipairs(cells) do
-        local dx, dy = CROSS[i][1], CROSS[i][2]
-        local cx = (i <= 4) and (crossW / 2) or (crossW + CROSS_GAP + crossW / 2)
-        c:ClearAllPoints()
-        c:SetPoint("CENTER", holder, "BOTTOMLEFT", cx + dx * step, crossW / 2 + dy * step)
-    end
-    -- the crosses' empty corners: shoulders outside top, Create / Options inside top, sticks inside bottom
-    local cxL, cxR, cy = crossW / 2, crossW + CROSS_GAP + crossW / 2, crossW / 2
-    local spots = {
-        PADLSHOULDER = { cxL - step, cy + step }, PADSOCIAL = { cxL + step, cy + step }, PADLSTICK = { cxL + step, cy - step },
-        PADRSHOULDER = { cxR + step, cy + step }, PADFORWARD = { cxR - step, cy + step }, PADRSTICK = { cxR - step, cy - step },
-    }
-    for _, c in ipairs(comboCells) do
-        local p = spots[c.comboKey]
-        c:ClearAllPoints()
-        c:SetPoint("CENTER", holder, "BOTTOMLEFT", p[1], p[2])
+    holder:SetSize(#ROW * step - GAP, CELL)
+    local byKey = {}
+    for _, c in ipairs(comboCells) do byKey[c.comboKey] = c end
+    for n, what in ipairs(ROW) do
+        local c = type(what) == "number" and cells[what] or byKey[what]
+        if c then
+            c:ClearAllPoints()
+            c:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", (n - 1) * step, 0)
+        end
     end
 end
 
@@ -488,12 +480,10 @@ local function build()
     body = CreateFrame("Frame", nil, holder)
     body:SetAllPoints()
     cells = {}
-    for i = 1, 8 do cells[i] = makeCell(i, i >= 5) end -- face buttons round, as Daylight dresses them
-    for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK", "PADSOCIAL", "PADFORWARD" }) do
+    for i = 1, 8 do cells[i] = makeCell(i, false) end
+    for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK" }) do
         local c = makeCell(0, false)
         c.comboKey = key
-        local small = key ~= "PADLSHOULDER" and key ~= "PADRSHOULDER"
-        if small then c:SetSize(math.floor(CELL * 0.75), math.floor(CELL * 0.75)); dress(c) end
         comboCells[#comboCells + 1] = c
     end
     layout()
@@ -780,14 +770,9 @@ function Compact.Follow()
     local top = u and u.actionBars.topBar
     if type(top) ~= "table" then return end
     local tx, ty = uiCenter(top)
-    local tw = uiWidth(top)
-    local w0 = holder:GetWidth()
-    if not (tx and tw and w0 and w0 > 0) then return end
-    local scale = math.max(0.3, math.min(3, tw / w0))
-    if math.abs(holder:GetScale() - scale) > 0.005 then
-        holder:SetScale(scale)
-        Compact.Redress()
-    end
+    if not tx then return end
+    -- a row at the action bars' own size, where the game's controller bar sits
+    local scale = holder:GetScale()
     holder:ClearAllPoints()
     holder:SetPoint("CENTER", UIParent, "CENTER", tx / scale, ty / scale)
 end
