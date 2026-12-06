@@ -110,3 +110,14 @@ end
 function DP.Command(name, help, fn)
     DP.commands[name] = { help = help, fn = fn }
 end
+
+-- /dpad fixbinds: put the controller's bar buttons and triggers back to the game's defaults.
+DP.Command("fixbinds", "put D-pad, face buttons and L2/R2 back to normal", function()
+    if InCombatLockdown() then DP.Print("not in combat.") return end
+    local keys = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
+    for i, key in ipairs(keys) do SetBinding(key, "GAMEPADACTIONBUTTON" .. i) end
+    SetBinding("PADLTRIGGER", "GAMEPADLEFTMOD")
+    SetBinding("PADRTRIGGER", "GAMEPADRIGHTMOD")
+    SaveBindings(GetCurrentBindingSet())
+    DP.Print("controller buttons are back to normal.")
+end)
