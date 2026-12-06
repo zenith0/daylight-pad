@@ -13,3 +13,4 @@ BarMover.lua
 Compact.lua
 Party.lua
 Square.lua
+Binds.lua

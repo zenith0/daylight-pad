@@ -1,4 +1,7 @@
 <Bindings>
     <Binding name="CLICK DaylightPadPartyToggle:LeftButton" header="DAYLIGHTPAD" category="ADDONS">
     </Binding>
+    <Binding name="DAYLIGHTPAD_BINDS" category="ADDONS">
+        DaylightPad.Binds.Toggle()
+    </Binding>
 </Bindings>
