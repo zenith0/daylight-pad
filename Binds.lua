@@ -129,6 +129,46 @@ local function bind(name, icon, label, body)
     if not ok then DP.Print("bind prompt not available right now (controller mode on? Gamepad profile?).") end
 end
 
+-- Items: Daylight's own bag menu (Triangle) is broken here, so items bind from this list.
+local function bindItem(itemID, icon, link)
+    if InCombatLockdown() then DP.Print("not in combat.") return end
+    local pad = _G.DaylightUI and _G.DaylightUI.Pad
+    if not (pad and type(pad.BindAction) == "function") then
+        DP.Print("Daylight's bind prompt is missing (needs the Gamepad profile).")
+        return
+    end
+    local ok = pad.BindAction({ icon = icon, name = link, pickup = function() C_Item.PickupItem(itemID) end })
+    if not ok then DP.Print("bind prompt not available right now (controller mode on? Gamepad profile?).") end
+end
+
+local function bagItems()
+    local out, seen = {}, {}
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    for bag = 0, last do
+        for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local id = type(info) == "table" and info.itemID
+            if id and not seen[id] then
+                local usable = (C_Item.GetItemSpell and C_Item.GetItemSpell(id))
+                    or (C_Item.IsUsableItem and C_Item.IsUsableItem(id))
+                if usable then
+                    seen[id] = true
+                    local name = (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or info.itemName or info.hyperlink or "?"
+                    local count = C_Item.GetItemCount and C_Item.GetItemCount(id) or info.stackCount or 1
+                    out[#out + 1] = {
+                        label = count > 1 and (name .. " (" .. count .. ")") or name,
+                        sortName = name, icon = info.iconFileID,
+                        run = function() bindItem(id, info.iconFileID, info.hyperlink or name) end,
+                    }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.sortName < b.sortName end)
+    if #out == 0 then out[1] = { label = "(no usable items in your bags)", run = function() end } end
+    return out
+end
+
 ---------------------------------------------------------------------------
 -- The list window (controller first, mouse works too).
 ---------------------------------------------------------------------------
@@ -145,6 +185,9 @@ local function topItems()
             end }
         end
     end
+    out[#out + 1] = { label = "Items in bags...", icon = "Interface\\Icons\\INV_Misc_Bag_10", sub = true, run = function()
+        Binds.Show("items")
+    end }
     if C_MountJournal and C_MountJournal.SummonByID then
         out[#out + 1] = { label = "Mount: random favorite", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", run = function()
             bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", "/run C_MountJournal.SummonByID(0)")
@@ -181,7 +224,7 @@ local function paint()
             r:Hide()
         end
     end
-    win.title:SetText(page == "mounts" and "Bind a mount" or "Bind to controller")
+    win.title:SetText(page == "mounts" and "Bind a mount" or page == "items" and "Bind an item" or "Bind to controller")
 end
 
 local function move(d)
@@ -201,7 +244,7 @@ local function pick(i)
 end
 
 local function back()
-    if page == "mounts" then Binds.Show("top") else Binds.Hide() end
+    if page == "mounts" or page == "items" then Binds.Show("top") else Binds.Hide() end
 end
 
 local function keyButton(name, fn)
@@ -279,7 +322,7 @@ function Binds.Show(which)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     build()
     page = which or "top"
-    items = page == "mounts" and mountItems() or topItems()
+    items = page == "mounts" and mountItems() or page == "items" and bagItems() or topItems()
     sel, offset = 1, 0
     paint()
     win:Show()
