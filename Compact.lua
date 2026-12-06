@@ -527,7 +527,12 @@ local function onUpdate(_, elapsed)
 end
 
 local driver = CreateFrame("Frame")
-driver:SetScript("OnUpdate", onUpdate)
+driver:SetScript("OnUpdate", function(self, elapsed)
+    if not DP.perf then return onUpdate(self, elapsed) end
+    local t0 = debugprofilestop()
+    onUpdate(self, elapsed)
+    DP.PerfAdd("compact frame update", debugprofilestop() - t0)
+end)
 
 local function markDirty() dirty = true end
 for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE",

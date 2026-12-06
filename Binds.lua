@@ -746,7 +746,9 @@ local function build()
         if acc < 0.08 then return end
         acc = 0
         if placing and GetTime() > (placeUntil or 0) then stopPlace() return end
+        local t0 = DP.perf and debugprofilestop()
         paintMap()
+        if t0 then DP.PerfAdd("bind window map", debugprofilestop() - t0) end
         if placing then win.hint:SetText(hintText()) end
     end)
     win:Hide()

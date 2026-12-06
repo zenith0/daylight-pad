@@ -79,10 +79,52 @@ events:SetScript("OnEvent", function(_, event, ...)
     end
     local list = handlers[event]
     if not list then return end
+    local t0 = DP.perf and debugprofilestop()
     for _, fn in ipairs(list) do
         local ok, err = pcall(fn, ...)
         if not ok then DP.Print(err) end
     end
+    if t0 then DP.PerfAdd("event " .. event, debugprofilestop() - t0) end
+end)
+
+-- /dpad perf: 5 seconds of counting, then the busiest parts, ours and the addons'.
+function DP.PerfAdd(name, ms)
+    local p = DP.perf
+    if not p then return end
+    local e = p[name] or { n = 0, ms = 0 }
+    e.n, e.ms = e.n + 1, e.ms + ms
+    p[name] = e
+end
+
+DP.Command("perf", "measure 5 seconds of DaylightPad work (and addon CPU, if the game tells)", function()
+    DP.perf = {}
+    DP.Print("measuring 5 s... keep playing as when it is slow.")
+    C_Timer.After(5, function()
+        local p = DP.perf
+        DP.perf = nil
+        local list = {}
+        for name, e in pairs(p) do list[#list + 1] = { name = name, n = e.n, ms = e.ms } end
+        table.sort(list, function(a, b) return a.ms > b.ms end)
+        for i = 1, math.min(10, #list) do
+            DP.Print(string.format("  %s: %d x, %.1f ms", list[i].name, list[i].n, list[i].ms))
+        end
+        if #list == 0 then DP.Print("  nothing ran.") end
+        local P = C_AddOnProfiler
+        local M = Enum and Enum.AddOnProfilerMetric
+        if P and P.GetAddOnMetric and M and M.RecentAverageTime and C_AddOns then
+            local all = {}
+            for i = 1, C_AddOns.GetNumAddOns() do
+                local name = C_AddOns.GetAddOnInfo(i)
+                if name and C_AddOns.IsAddOnLoaded(name) then
+                    local ok, v = pcall(P.GetAddOnMetric, name, M.RecentAverageTime)
+                    if ok and type(v) == "number" then all[#all + 1] = { name = name, v = v } end
+                end
+            end
+            table.sort(all, function(a, b) return a.v > b.v end)
+            DP.Print("addons, ms per frame now:")
+            for i = 1, math.min(6, #all) do DP.Print(string.format("  %s: %.2f", all[i].name, all[i].v)) end
+        end
+    end)
 end)
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 
