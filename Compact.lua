@@ -406,6 +406,20 @@ local function refresh()
         if b then btnToCell[b] = c end
         paintCell(c, b)
     end
+    -- Square on the bare layer is ours while an enemy is targeted (Square.lua).
+    local sq = DP.Square
+    if layer == 0 and sq and sq.Active() then
+        local c, icon = cells[5], sq.Icon()
+        if icon then
+            c.slot = nil
+            c.icon:SetTexture(icon)
+            c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            c.icon:SetVertexColor(1, 1, 1)
+            c.icon:Show()
+            c.count:SetText("")
+            c.cd:Clear(); c.chargeCd:Clear()
+        end
+    end
     showLabel(layer)
 end
 

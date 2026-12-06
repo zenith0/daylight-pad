@@ -8,7 +8,7 @@ _G.DaylightPad = DP
 DP.commands = {}
 
 -- DaylightUI plugin + module (settings live in Daylight's profile).
-DP.DEFAULTS = { compact = true }
+DP.DEFAULTS = { compact = true, squareAttack = true }
 local DUI = _G.DaylightUI
 DP.API = DUI and DUI.API
 DP.me = DP.API and DP.API.For(ADDON)

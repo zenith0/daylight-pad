@@ -1,0 +1,120 @@
+-- Square = attack button, picked per character:
+--   wand equipped        -> Shoot (wand)
+--   hunter + ranged      -> Auto Shot
+--   else                 -> melee Attack
+-- Only while a living enemy is targeted (secure state driver, works in combat).
+-- No enemy: Square stays the game's own (Interact).
+-- LT / RT / LT+RT + Square still press the game's layer buttons.
+-- The rule is set out of combat (WoW rule); weapon swaps update after combat.
+local _, ns = ...
+local DP = ns.DP
+
+local Square = {}
+DP.Square = Square
+
+local SPELL = { attack = 6603, shoot = 5019, autoshot = 75 }
+local LAYER_REF = { lt = "leftBar", rt = "rightBar", both = "bottomBar" }
+
+local header = CreateFrame("Frame", "DaylightPadSquareHeader", UIParent, "SecureHandlerStateTemplate")
+local button = CreateFrame("Button", "DaylightPadSquare", UIParent, "SecureActionButtonTemplate")
+button:RegisterForClicks("AnyDown", "AnyUp")
+
+-- Bind Square to our button only while an enemy is targeted.
+header:SetAttribute("_onstate-sq", [[
+    self:ClearBindings()
+    if newstate == "atk" and self:GetAttribute("enabled") then
+        local key = self:GetAttribute("key")
+        if key then self:SetBindingClick(true, key, "DaylightPadSquare") end
+    end
+]])
+
+-- Before each click: a held trigger sends it on to the game's layer button.
+header:WrapScript(button, "OnClick", [[
+    local s = GetGamePadState()
+    local b = s and s.buttons
+    local lt = b and b[self:GetAttribute("i-lt") or 0] and true or false
+    local rt = b and b[self:GetAttribute("i-rt") or 0] and true or false
+    if lt and rt then return "both" elseif lt then return "lt" elseif rt then return "rt" end
+    return "atk"
+]])
+
+local function spellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    return GetSpellInfo and (GetSpellInfo(id)) or nil
+end
+
+-- What Square does on this character right now: "shoot", "autoshot" or "attack".
+function Square.Kind()
+    local id = GetInventoryItemID and GetInventoryItemID("player", 18)
+    local classID, subID
+    if id and C_Item and C_Item.GetItemInfoInstant then
+        local _, _, _, _, _, c, s = C_Item.GetItemInfoInstant(id)
+        classID, subID = c, s
+    end
+    if classID == 2 and subID == 19 then return "shoot" end -- wand
+    local _, class = UnitClass("player")
+    if class == "HUNTER" and classID == 2 and (subID == 2 or subID == 3 or subID == 18) then return "autoshot" end
+    return "attack"
+end
+
+function Square.Icon()
+    local id = SPELL[Square.Kind()]
+    if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(id) end
+    return GetSpellTexture and GetSpellTexture(id)
+end
+
+-- True while Square is ours (enemy targeted), for the compact bar's icon.
+function Square.Active()
+    return DP.Setting("squareAttack") and UnitExists("target") and UnitCanAttack("player", "target")
+        and not UnitIsDead("target") or false
+end
+
+local function triggerIndex(side)
+    local key = side == "LT" and (GetBindingKey("GAMEPADLEFTMOD", 1) or "PADLTRIGGER")
+        or (GetBindingKey("GAMEPADRIGHTMOD", 1) or "PADRTRIGGER")
+    if C_GamePad and C_GamePad.ButtonBindingToIndex then
+        local ok, i = pcall(C_GamePad.ButtonBindingToIndex, key)
+        if ok and type(i) == "number" then return i + 1 end -- state.buttons is 1-based
+    end
+end
+
+function Square.Sync()
+    DP.AfterCombat("square:sync", function()
+        local kind = Square.Kind()
+        local name = spellName(SPELL[kind])
+        if kind == "attack" or not name then
+            button:SetAttribute("type-atk", "macro")
+            button:SetAttribute("macrotext-atk", "/startattack")
+        else
+            button:SetAttribute("type-atk", "macro")
+            button:SetAttribute("macrotext-atk", "/cast !" .. name)
+        end
+        -- Layer buttons (frames can only be set as click targets out of combat).
+        local main = _G.GamepadMainActionBarFrame
+        local bars = main and main.PageUnit and main.PageUnit.actionBars
+        for layer, key in pairs(LAYER_REF) do
+            local bar = bars and bars[key]
+            local b = bar and (bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(5) or bar.actionButtons and bar.actionButtons[5])
+            button:SetAttribute("type-" .. layer, b and "click" or nil)
+            button:SetAttribute("clickbutton-" .. layer, b)
+        end
+        button:SetAttribute("i-lt", triggerIndex("LT"))
+        button:SetAttribute("i-rt", triggerIndex("RT"))
+        header:SetAttribute("key", GetBindingKey("GAMEPADACTIONBUTTON5") or "PAD3")
+        header:SetAttribute("enabled", DP.Setting("squareAttack") and true or nil)
+        -- (Re)start the driver, then re-run the state so the binding follows the new settings.
+        RegisterStateDriver(header, "sq", "[harm,nodead] atk; idle")
+        header:Execute([[ self:RunAttribute("_onstate-sq", "sq", self:GetAttribute("state-sq")) ]])
+    end)
+end
+
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "UPDATE_BINDINGS",
+    "SPELLS_CHANGED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
+    DP.On(e, function() C_Timer.After(0.2, Square.Sync) end)
+end
+
+DP.Command("square", "Square as attack/wand/auto shot on/off", function()
+    DP.SetSetting("squareAttack", not DP.Setting("squareAttack"))
+    DP.Print("Square attack " .. (DP.Setting("squareAttack") and "on" or "off") .. " (" .. Square.Kind() .. ")")
+    Square.Sync()
+end)
