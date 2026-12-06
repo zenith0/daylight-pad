@@ -77,12 +77,43 @@ local WINDOWS = {
 local BY_KEY = {}
 for _, w in ipairs(WINDOWS) do BY_KEY[w.key] = w end
 
--- Called by the macros: /run DaylightPad.Open("spellbook")
 function DP.Open(key)
     local w = BY_KEY[key]
     if not w then return end
     if not w.open() then DP.Print("can't open " .. w.label .. " here.") end
 end
+
+-- The macros press these hidden buttons with /click: this client won't run
+-- /run from a macro (it lands in the chat box instead).
+local function opener(key, fn)
+    local b = CreateFrame("Button", "DPOpen_" .. key, UIParent)
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    local last = 0
+    b:SetScript("OnClick", function()
+        local now = GetTime()
+        if now - last < 0.2 then return end -- one press, one open
+        last = now
+        fn()
+    end)
+end
+for _, w in ipairs(WINDOWS) do opener(w.key, function() DP.Open(w.key) end) end
+opener("mount", function()
+    if C_MountJournal and C_MountJournal.SummonByID then C_MountJournal.SummonByID(0) end
+end)
+
+local function body(key) return "/click DPOpen_" .. key end
+
+-- Old macros (with /run) get the new body.
+local function migrate()
+    if InCombatLockdown() then return end
+    for _, w in ipairs(WINDOWS) do
+        local idx = GetMacroIndexByName("DP:" .. w.key)
+        if idx and idx > 0 then EditMacro(idx, nil, nil, body(w.key)) end
+    end
+    local idx = GetMacroIndexByName("DP:mount")
+    if idx and idx > 0 then EditMacro(idx, nil, nil, body("mount")) end
+end
+DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, migrate) end)
 
 ---------------------------------------------------------------------------
 -- Mounts (learned, from the mount journal).
@@ -184,7 +215,7 @@ local function topItems()
     for _, w in ipairs(WINDOWS) do
         if w.has() then
             out[#out + 1] = { label = w.label, icon = "Interface\\Icons\\" .. w.icon, run = function()
-                bind("DP:" .. w.key, w.icon, w.label, '/run DaylightPad.Open("' .. w.key .. '")')
+                bind("DP:" .. w.key, w.icon, w.label, body(w.key))
             end }
         end
     end
@@ -193,7 +224,7 @@ local function topItems()
     end }
     if C_MountJournal and C_MountJournal.SummonByID then
         out[#out + 1] = { label = "Mount: random favorite", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", run = function()
-            bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", "/run C_MountJournal.SummonByID(0)")
+            bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", body("mount"))
         end }
         out[#out + 1] = { label = "Mounts...", icon = "Interface\\Icons\\Ability_Mount_WhiteTiger", sub = true, run = function()
             Binds.Show("mounts")
