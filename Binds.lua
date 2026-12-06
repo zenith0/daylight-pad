@@ -110,7 +110,12 @@ end
 local function ensureMacro(name, icon, body)
     local idx = GetMacroIndexByName(name)
     if idx and idx > 0 then
-        EditMacro(idx, name, icon, body)
+        -- only rewrite a changed macro: right after an edit the game can't pick it up yet
+        local _, _, old = GetMacroInfo(idx)
+        if (old or ""):gsub("%s+$", "") ~= body then
+            EditMacro(idx, name, icon, body)
+            idx = GetMacroIndexByName(name) or idx
+        end
         return idx
     end
     local ok, newIdx = pcall(CreateMacro, name, icon, body, false)
@@ -131,9 +136,6 @@ local function macroEntry(name, label, icon, body)
         pickup = function()
             local idx = ensureMacro(name, icon, body)
             idx = GetMacroIndexByName(name) or idx -- editing can re-sort the macros
-            if DP.debugBind ~= false then
-                DP.Print(string.format("debug: macro %s idx=%s info=%s", name, tostring(idx), tostring(idx and GetMacroInfo(idx))))
-            end
             if idx and idx > 0 then PickupMacro(idx) end
         end,
     }
@@ -592,16 +594,23 @@ local function placeOn(key, m)
             stopPlace()
             return
         end
-        ClearCursor()
-        it.pickup()
-        local c1, c2 = GetCursorInfo()
-        local before = slotKey(slot)
-        PlaceAction(slot)
-        ClearCursor()
-        DP.Print(string.format("debug: slot=%s cursor=%s %s before=%s after=%s want=%s", tostring(slot), tostring(c1),
-            tostring(c2), tostring(before), tostring(slotKey(slot)), tostring(it.key)))
         local mod = Combo.ModName(m)
-        DP.Print(it.label .. " is on " .. (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key] .. ".")
+        local where = (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key]
+        local function try(last)
+            if InCombatLockdown() then return end
+            ClearCursor()
+            it.pickup()
+            if not GetCursorInfo() then
+                if last then DP.Print("couldn't pick up " .. it.label .. ". Nothing changed.") return end
+                C_Timer.After(0.3, function() try(true) end) -- a fresh macro needs a moment
+                return
+            end
+            PlaceAction(slot)
+            ClearCursor()
+            DP.Print(it.label .. " is on " .. where .. ".")
+            if win and win:IsShown() then load(it.key) end
+        end
+        try(false)
     else
         Combo.Assign(key, m, it)
     end
