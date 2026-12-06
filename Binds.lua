@@ -344,3 +344,42 @@ DP.On("PLAYER_REGEN_DISABLED", function() if win and win:IsShown() then Binds.Hi
 DP.Command("binds", "open the bind list (windows, mounts) for the controller", function() Binds.Toggle() end)
 
 BINDING_NAME_DAYLIGHTPAD_BINDS = "Open bind list (windows, mounts)"
+
+-- The bind list sits on L2+R2+Triangle by itself (game's LT+RT bar, button 6).
+local function listKeySlot()
+    local main = _G.GamepadMainActionBarFrame
+    local bars = main and main.PageUnit and main.PageUnit.actionBars
+    local bar = bars and bars.bottomBar
+    if not bar then return nil end
+    local b = bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(6) or (bar.actionButtons and bar.actionButtons[6])
+    local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action")))
+    if type(slot) == "number" and slot > 0 then return slot end
+end
+
+function Binds.PlaceListKey(force)
+    if InCombatLockdown() then return end
+    local slot = listKeySlot()
+    if not slot then
+        if force then DP.Print("controller bars not found (controller mode on?).") end
+        return
+    end
+    local idx = ensureMacro("DP:bindlist", "INV_Misc_Note_05", "/click DPOpen_bindlist")
+    if not idx then return end
+    local kind, id = GetActionInfo(slot)
+    if kind == "macro" and id == idx then
+        if force then DP.Print("bind list is already on L2+R2+Triangle.") end
+        return
+    end
+    if kind and not force then
+        DP.Print("L2+R2+Triangle is taken. Type /dpad listkey to put the bind list there anyway.")
+        return
+    end
+    ClearCursor()
+    PickupMacro(idx)
+    PlaceAction(slot)
+    ClearCursor()
+    DP.Print("bind list is on L2+R2+Triangle.")
+end
+
+DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, function() Binds.PlaceListKey(false) end) end)
+DP.Command("listkey", "put the bind list on L2+R2+Triangle", function() Binds.PlaceListKey(true) end)
