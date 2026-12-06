@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: DaylightPad (DaylightUI Plugin)
-## Notes: Controller additions for DaylightUI: compact controller bar, bar mover.
+## Notes: Controller additions for DaylightUI: compact controller bar, party picker, bind list.
 ## Author: you
 ## Version: 0.3.0
 ## Dependencies: DaylightUI
@@ -9,7 +9,6 @@
 ## SavedVariablesPerCharacter: DaylightPadCharDB
 
 Core.lua
-BarMover.lua
 Compact.lua
 Party.lua
 Square.lua

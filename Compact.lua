@@ -32,6 +32,7 @@ local sinceRange = 0
 local btnToCell = {}          -- game button -> our cell (for press flash)
 local hiddenBars = {}         -- game bar -> alpha the game last wanted
 local settingAlpha = false
+local alphaHooked = {}
 
 local function isSecret(v)
     return type(issecretvalue) == "function" and issecretvalue(v) == true
@@ -116,8 +117,8 @@ local function hideGameBars(on)
             if on then
                 if hiddenBars[bar] == nil then
                     hiddenBars[bar] = bar:GetAlpha()
-                    if not bar.dpadHooked then
-                        bar.dpadHooked = true
+                    if not alphaHooked[bar] then
+                        alphaHooked[bar] = true
                         hooksecurefunc(bar, "SetAlpha", function(self, a)
                             if settingAlpha then return end
                             if hiddenBars[self] ~= nil then
@@ -250,11 +251,7 @@ local function build()
 
     refreshGlyphs()
 
-    hooksecurefunc(holder, "SetPoint", function() Compact.AlignSoon() end)
     local me = DP.me
-    if me and me.RegisterMover then
-        me.RegisterMover(holder, "compact", "Compact controller bar", { "BOTTOM", UIParent, "BOTTOM", 0, 120 })
-    end
     if me and me.RegisterFade then
         me.RegisterFade({ key = "compact", frames = function() return { holder } end })
     end
@@ -442,10 +439,10 @@ local function wanted()
 end
 
 ---------------------------------------------------------------------------
--- One block: line the game's controller frame up so its main cluster sits
--- exactly under ours, same size. Its shortcuts bar, page numbers, target
--- icons and L1 / R1 then show in our spot. Out of combat only (WoW rule);
--- BarMover keeps it there when the game resets it.
+-- One block: our bar sits exactly where the game draws its main cluster, at
+-- its size. We only READ the game's frames: moving them from addon code
+-- tainted the game's controller code (SetPreferredGamepadInteractTarget got
+-- blocked). The game's shortcuts / target bars then show in the same spot.
 ---------------------------------------------------------------------------
 local function uiCenter(f)
     local x, y = f:GetCenter()
@@ -460,40 +457,23 @@ local function uiWidth(f)
     return w * f:GetEffectiveScale() / UIParent:GetEffectiveScale()
 end
 
-function Compact.Align()
-    if not active or not DP.char then return end
-    local u, main = unit()
+function Compact.Follow()
+    if not active or layer ~= 0 then return end -- the top bar has its full size only with no trigger held
+    local u = unit()
     local top = u and u.actionBars.topBar
     if type(top) ~= "table" then return end
-    local hx, hy = uiCenter(holder)
-    local mx, my = uiCenter(main)
-    local tw, hw = uiWidth(top), uiWidth(holder)
-    if not (hx and mx and tw and hw) then return end
-    local s = DP.char.bars or { x = mx, y = my, scale = main:GetScale() }
-    DP.char.bars = s
-    -- 1) size: the game's cluster as wide as ours
-    local scale = math.max(0.3, math.min(3, main:GetScale() * hw / tw))
-    if math.abs(scale - s.scale) > 0.005 then
-        s.scale = scale
-        s.x, s.y = mx, my
-        DP.BarMover.Apply()
-    end
-    -- 2) place: shift the frame by however far its cluster is from ours
     local tx, ty = uiCenter(top)
-    mx, my = uiCenter(main)
-    if not (tx and mx) then return end
-    s.x, s.y = mx + (hx - tx), my + (hy - ty)
-    DP.BarMover.Apply()
+    local tw = uiWidth(top)
+    local w0 = holder:GetWidth()
+    if not (tx and tw and w0 and w0 > 0) then return end
+    local scale = math.max(0.3, math.min(3, tw / w0))
+    if math.abs(holder:GetScale() - scale) > 0.005 then holder:SetScale(scale) end
+    holder:ClearAllPoints()
+    holder:SetPoint("CENTER", UIParent, "CENTER", tx / scale, ty / scale)
 end
 
-local alignPending = false
 function Compact.AlignSoon()
-    if alignPending then return end
-    alignPending = true
-    C_Timer.After(0.1, function()
-        alignPending = false
-        DP.AfterCombat("compact:align", Compact.Align)
-    end)
+    C_Timer.After(0.1, Compact.Follow)
 end
 
 function Compact.Update()
@@ -525,6 +505,7 @@ local function onUpdate(_, elapsed)
     if sinceFull >= FULL_EVERY then
         sinceFull = 0
         dirty = true
+        Compact.Follow()
     end
     if dirty then refresh() end
     -- L1 / R1: the game's shortcuts or target bars show in our spot, so our buttons step aside.
@@ -585,7 +566,6 @@ function DP.OnDaylightReady()
         API.On("SettingChanged", function(scope)
             if scope == "DaylightPad" then Compact.Update() end
         end, "DaylightPad")
-        API.On("UnlockChanged", function() Compact.AlignSoon() end, "DaylightPad")
         API.On("StyleChanged", function() if holder then for _, c in ipairs(cells) do skin(c) end end end, "DaylightPad")
     end
     if DP.me and DP.me.AddOptionsGroup then

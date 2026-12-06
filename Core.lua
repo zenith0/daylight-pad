@@ -90,6 +90,7 @@ DP.On("ADDON_LOADED", function(name)
     if name ~= ADDON then return end
     DaylightPadCharDB = DaylightPadCharDB or {}
     DP.char = DaylightPadCharDB
+    DP.char.bars = nil -- old bar mover data: the game's bars are no longer moved
 end)
 
 SLASH_DAYLIGHTPAD1 = "/dpad"

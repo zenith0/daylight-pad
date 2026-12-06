@@ -10,110 +10,75 @@ local Binds = {}
 DP.Binds = Binds
 
 ---------------------------------------------------------------------------
--- What each window entry opens. First thing that exists wins.
+-- Windows: each macro is a plain "/click <game button>", as a player would
+-- write it. That runs as the game's own click, not as DaylightPad code:
+-- opening game windows from addon code tainted the controller UI
+-- (SetPreferredGamepadInteractTarget got blocked). First button that exists wins.
 ---------------------------------------------------------------------------
-local function click(name)
-    local b = _G[name]
-    if b and b.Click then b:Click() return true end
-end
-local function call(name, ...)
-    local f = _G[name]
-    if type(f) == "function" then f(...) return true end
-end
-
 local WINDOWS = {
-    { key = "character", label = "Character", icon = "INV_Chest_Cloth_17",
-      open = function() return click("CharacterMicroButton") or call("ToggleCharacter", "PaperDollFrame") end,
-      has = function() return _G.CharacterMicroButton or _G.ToggleCharacter end },
-    { key = "spellbook", label = "Spellbook", icon = "INV_Misc_Book_09",
-      open = function() return click("SpellbookMicroButton") or click("PlayerSpellsMicroButton") or call("ToggleSpellBook", "spell") end,
-      has = function() return _G.SpellbookMicroButton or _G.PlayerSpellsMicroButton or _G.ToggleSpellBook end },
-    { key = "talents", label = "Talents", icon = "Ability_Marksmanship",
-      open = function() return click("TalentMicroButton") or call("ToggleTalentFrame") end,
-      has = function() return _G.TalentMicroButton or _G.ToggleTalentFrame end },
-    { key = "bags", label = "Bags", icon = "INV_Misc_Bag_08",
-      open = function() return call("ToggleAllBags") end,
-      has = function() return _G.ToggleAllBags end },
-    { key = "map", label = "World map", icon = "INV_Misc_Map_01",
-      open = function() return call("ToggleWorldMap") or click("WorldMapMicroButton") end,
-      has = function() return _G.ToggleWorldMap or _G.WorldMapMicroButton end },
-    { key = "quests", label = "Quest log", icon = "INV_Misc_Note_01",
-      open = function() return click("QuestLogMicroButton") or call("ToggleQuestLog") end,
-      has = function() return _G.QuestLogMicroButton or _G.ToggleQuestLog end },
-    { key = "social", label = "Friends", icon = "INV_Letter_15",
-      open = function() return click("SocialsMicroButton") or click("FriendsMicroButton") or call("ToggleFriendsFrame") end,
-      has = function() return _G.SocialsMicroButton or _G.FriendsMicroButton or _G.ToggleFriendsFrame end },
-    { key = "guild", label = "Guild", icon = "INV_Shirt_GuildTabard_01",
-      open = function() return click("GuildMicroButton") or call("ToggleGuildFrame") end,
-      has = function() return _G.GuildMicroButton or _G.ToggleGuildFrame end },
-    { key = "lfg", label = "Group finder", icon = "INV_Misc_GroupNeedMore",
-      open = function() return click("LFGMicroButton") or click("LFDMicroButton") or call("PVEFrame_ToggleFrame") or call("ToggleLFGParentFrame") end,
-      has = function() return _G.LFGMicroButton or _G.LFDMicroButton or _G.PVEFrame_ToggleFrame or _G.ToggleLFGParentFrame end },
-    { key = "pvp", label = "PvP", icon = "Achievement_BG_winWSG",
-      open = function() return click("PVPMicroButton") or call("TogglePVPUI") or call("TogglePVPFrame") end,
-      has = function() return _G.PVPMicroButton or _G.TogglePVPUI or _G.TogglePVPFrame end },
-    { key = "professions", label = "Professions", icon = "Trade_BlackSmithing",
-      open = function() return click("ProfessionMicroButton") or call("ToggleProfessionsBook") end,
-      has = function() return _G.ProfessionMicroButton or _G.ToggleProfessionsBook end },
-    { key = "collections", label = "Collections", icon = "Ability_Mount_RidingHorse",
-      open = function() return click("CollectionsMicroButton") or call("ToggleCollectionsJournal") end,
-      has = function() return _G.CollectionsMicroButton or _G.ToggleCollectionsJournal end },
-    { key = "achievements", label = "Achievements", icon = "Achievement_General",
-      open = function() return click("AchievementMicroButton") or call("ToggleAchievementFrame") end,
-      has = function() return _G.AchievementMicroButton or _G.ToggleAchievementFrame end },
-    { key = "journal", label = "Dungeon journal", icon = "INV_Misc_Book_17",
-      open = function() return click("EJMicroButton") or call("ToggleEncounterJournal") end,
-      has = function() return _G.EJMicroButton or _G.ToggleEncounterJournal end },
-    { key = "calendar", label = "Calendar", icon = "INV_Misc_PocketWatch_01",
-      open = function() return call("ToggleCalendar") end,
-      has = function() return _G.ToggleCalendar end },
-    { key = "menu", label = "Game menu", icon = "INV_Misc_Gear_01",
-      open = function() return call("ToggleGameMenu") end,
-      has = function() return _G.ToggleGameMenu end },
-    { key = "bindlist", label = "This bind list", icon = "INV_Misc_Note_05",
-      open = function() Binds.Toggle() return true end,
-      has = function() return true end },
+    { key = "character", label = "Character", icon = "INV_Chest_Cloth_17", buttons = { "CharacterMicroButton" } },
+    { key = "spellbook", label = "Spellbook", icon = "INV_Misc_Book_09", buttons = { "SpellbookMicroButton", "PlayerSpellsMicroButton" } },
+    { key = "talents", label = "Talents", icon = "Ability_Marksmanship", buttons = { "TalentMicroButton" } },
+    { key = "bags", label = "Bags", icon = "INV_Misc_Bag_08", buttons = { "MainMenuBarBackpackButton" } },
+    { key = "map", label = "World map", icon = "INV_Misc_Map_01", buttons = { "WorldMapMicroButton", "MiniMapWorldMapButton" } },
+    { key = "quests", label = "Quest log", icon = "INV_Misc_Note_01", buttons = { "QuestLogMicroButton" } },
+    { key = "social", label = "Friends", icon = "INV_Letter_15", buttons = { "SocialsMicroButton", "FriendsMicroButton" } },
+    { key = "guild", label = "Guild", icon = "INV_Shirt_GuildTabard_01", buttons = { "GuildMicroButton" } },
+    { key = "lfg", label = "Group finder", icon = "INV_Misc_GroupNeedMore", buttons = { "LFGMicroButton", "LFDMicroButton" } },
+    { key = "pvp", label = "PvP", icon = "Achievement_BG_winWSG", buttons = { "PVPMicroButton" } },
+    { key = "professions", label = "Professions", icon = "Trade_BlackSmithing", buttons = { "ProfessionMicroButton" } },
+    { key = "collections", label = "Collections", icon = "Ability_Mount_RidingHorse", buttons = { "CollectionsMicroButton" } },
+    { key = "achievements", label = "Achievements", icon = "Achievement_General", buttons = { "AchievementMicroButton" } },
+    { key = "journal", label = "Dungeon journal", icon = "INV_Misc_Book_17", buttons = { "EJMicroButton" } },
+    { key = "calendar", label = "Calendar", icon = "INV_Misc_PocketWatch_01", buttons = { "GameTimeFrame" } },
+    { key = "menu", label = "Game menu", icon = "INV_Misc_Gear_01", buttons = { "MainMenuMicroButton" } },
+    { key = "bindlist", label = "This bind list", icon = "INV_Misc_Note_05", buttons = { "DPOpen_bindlist" } },
 }
-local BY_KEY = {}
-for _, w in ipairs(WINDOWS) do BY_KEY[w.key] = w end
 
-function DP.Open(key)
-    local w = BY_KEY[key]
-    if not w then return end
-    if not w.open() then DP.Print("can't open " .. w.label .. " here.") end
+local function buttonOf(w)
+    for _, name in ipairs(w.buttons) do
+        if _G[name] then return name end
+    end
 end
 
--- The macros press these hidden buttons with /click: this client won't run
--- /run from a macro (it lands in the chat box instead).
+-- Our own hidden buttons (only our own code behind them, nothing of the game's).
 local function opener(key, fn)
     local b = CreateFrame("Button", "DPOpen_" .. key, UIParent)
     b:RegisterForClicks("AnyUp", "AnyDown")
     local last = 0
     b:SetScript("OnClick", function()
         local now = GetTime()
-        if now - last < 0.2 then return end -- one press, one open
+        if now - last < 0.2 then return end -- one press, one action
         last = now
         fn()
     end)
 end
-for _, w in ipairs(WINDOWS) do opener(w.key, function() DP.Open(w.key) end) end
+opener("bindlist", function() Binds.Toggle() end)
 opener("mount", function()
     if C_MountJournal and C_MountJournal.SummonByID then C_MountJournal.SummonByID(0) end
 end)
 
-local function body(key) return "/click DPOpen_" .. key end
+local function windowBody(w)
+    local name = buttonOf(w)
+    return name and ("/click " .. name) or nil
+end
 
--- Old macros (with /run) get the new body.
+-- Old macros (/run, or our openers for game windows) get the new body.
 local function migrate()
     if InCombatLockdown() then return end
-    local function fix(key)
-        local idx = GetMacroIndexByName("DP:" .. key)
-        if not (idx and idx > 0) then return end
-        local name, icon, old = GetMacroInfo(idx)
-        if old and old:find("/run", 1, true) then EditMacro(idx, name, icon, body(key)) end
+    for _, w in ipairs(WINDOWS) do
+        local idx = GetMacroIndexByName("DP:" .. w.key)
+        local body = windowBody(w)
+        if idx and idx > 0 and body then
+            local name, icon, old = GetMacroInfo(idx)
+            if old ~= body then EditMacro(idx, name, icon, body) end
+        end
     end
-    for _, w in ipairs(WINDOWS) do fix(w.key) end
-    fix("mount")
+    local idx = GetMacroIndexByName("DP:mount")
+    if idx and idx > 0 then
+        local name, icon, old = GetMacroInfo(idx)
+        if old ~= "/click DPOpen_mount" then EditMacro(idx, name, icon, "/click DPOpen_mount") end
+    end
 end
 DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, migrate) end)
 
@@ -215,9 +180,10 @@ local keys -- override-binding owner
 local function topItems()
     local out = {}
     for _, w in ipairs(WINDOWS) do
-        if w.has() then
+        local body = windowBody(w)
+        if body then
             out[#out + 1] = { label = w.label, icon = "Interface\\Icons\\" .. w.icon, run = function()
-                bind("DP:" .. w.key, w.icon, w.label, body(w.key))
+                bind("DP:" .. w.key, w.icon, w.label, body)
             end }
         end
     end
@@ -226,7 +192,7 @@ local function topItems()
     end }
     if C_MountJournal and C_MountJournal.SummonByID then
         out[#out + 1] = { label = "Mount: random favorite", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", run = function()
-            bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", body("mount"))
+            bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", "/click DPOpen_mount")
         end }
         out[#out + 1] = { label = "Mounts...", icon = "Interface\\Icons\\Ability_Mount_WhiteTiger", sub = true, run = function()
             Binds.Show("mounts")
