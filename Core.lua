@@ -244,21 +244,32 @@ DP.Command("perf", "measure 5 seconds of DaylightPad work (and addon CPU, if the
     end)
 end)
 
--- Options pressed 3 times quickly: reload the UI. The button stays the game menu;
--- its presses are only watched (read, never taken), whatever menu it opens.
+-- Options pressed 3 times quickly: reload the UI. The game allows a reload only from a
+-- press itself, so after 2 quick presses (watched, not taken) Options is ours for a
+-- moment: the 3rd press is a click on our button, which reloads. Out of combat.
 do
     local presses, WINDOW, wasDown = {}, 1.2, false
-    local f = CreateFrame("Frame")
-    f:SetScript("OnUpdate", function()
+    local owner = CreateFrame("Frame")
+    local btn = CreateFrame("Button", "DaylightPadReload", UIParent)
+    btn:RegisterForClicks("AnyDown")
+    btn:SetScript("OnClick", function() ReloadUI() end)
+    local armedUntil
+    local function disarm()
+        armedUntil = nil
+        if not InCombatLockdown() then ClearOverrideBindings(owner) end
+    end
+    owner:SetScript("OnUpdate", function()
+        if armedUntil and GetTime() > armedUntil then disarm() end
         local down = IsKeyDown("PADFORWARD") == true
         -- only Options alone counts (R2+Options and other mixes are spells)
-        if down and not wasDown and not (DP.Combo and DP.Combo.Held() ~= 0) then
+        if down and not wasDown and not armedUntil and not (DP.Combo and DP.Combo.Held() ~= 0) then
             local now = GetTime()
             presses[#presses + 1] = now
             while presses[1] and now - presses[1] > WINDOW do table.remove(presses, 1) end
-            if #presses >= 3 then
+            if #presses >= 2 and not InCombatLockdown() then
                 wipe(presses)
-                ReloadUI()
+                armedUntil = now + WINDOW
+                SetOverrideBindingClick(owner, true, "PADFORWARD", "DaylightPadReload", "LeftButton")
             end
         end
         wasDown = down
