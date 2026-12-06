@@ -249,7 +249,9 @@ end)
 -- Escape never counts).
 do
     local presses, WINDOW = {}, 1.2
-    local function count()
+    local function count(frame)
+        DP.Print("debug menu: " .. tostring(frame and frame:GetName()) .. " shown=" .. tostring(frame and frame:IsShown())
+            .. " options down=" .. tostring(IsKeyDown("PADFORWARD")) .. " n=" .. #presses)
         if not (IsKeyDown("PADFORWARD") == true) then return end
         local now = GetTime()
         presses[#presses + 1] = now
@@ -261,6 +263,7 @@ do
     end
     local function hook()
         local m = _G.GameMenuFrame
+        DP.Print("debug menu hook: GameMenuFrame=" .. tostring(m ~= nil) .. " hooked=" .. tostring(DP.menuHooked))
         if not m or DP.menuHooked then return end
         DP.menuHooked = true
         m:HookScript("OnShow", count)
