@@ -7,6 +7,38 @@ _G.DaylightPad = DP
 
 DP.commands = {}
 
+-- DaylightUI plugin + module (settings live in Daylight's profile).
+DP.DEFAULTS = { compact = true }
+local DUI = _G.DaylightUI
+DP.API = DUI and DUI.API
+DP.me = DP.API and DP.API.For(ADDON)
+if DUI and DUI.RegisterPlugin then
+    DUI:RegisterPlugin(ADDON, {
+        needs = { 1, 22 },
+        short = "Pad",
+        blurb = "Compact controller bar in Daylight style.",
+    })
+    DUI:RegisterModule(ADDON, {
+        plugin = ADDON,
+        label = "DaylightPad",
+        defaults = DP.DEFAULTS,
+        OnEnable = function(_, db)
+            DP.db = db
+            if DP.OnDaylightReady then DP.OnDaylightReady() end
+        end,
+    })
+end
+
+function DP.Setting(key)
+    local v = DP.db and DP.db[key]
+    if v == nil then return DP.DEFAULTS[key] end
+    return v
+end
+
+function DP.SetSetting(key, value)
+    if DP.db then DP.db[key] = value end
+end
+
 function DP.Print(msg)
     print("|cff4a9ff5DaylightPad|r: " .. tostring(msg))
 end

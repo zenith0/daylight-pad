@@ -1,10 +1,13 @@
 ## Interface: 16001
-## Title: DaylightPad
-## Notes: Controller additions for DaylightUI. v0.1: move/scale the game's controller bars (/dpad move).
+## Title: DaylightPad (DaylightUI Plugin)
+## Notes: Controller additions for DaylightUI: compact controller bar, bar mover.
 ## Author: you
-## Version: 0.1.0
-## OptionalDeps: DaylightUI
+## Version: 0.2.0
+## Dependencies: DaylightUI
+## Category: DaylightUI Plugins
+## Group: DaylightPad
 ## SavedVariablesPerCharacter: DaylightPadCharDB
 
 Core.lua
 BarMover.lua
+Compact.lua
