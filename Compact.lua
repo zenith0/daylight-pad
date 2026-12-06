@@ -211,7 +211,7 @@ local function glyphAtlas(key)
 end
 
 -- /dpad glyphs: what the game hands out for the button pictures (saved for a look).
-DP.Command("glyphs", "save the button picture names for a look", function()
+local function saveGlyphs()
     local U, V, S = InputIconTextureSetUtility, InputDeviceIconVariant, InputIconTextureState
     local out = {}
     DP.char.diag = out
@@ -233,8 +233,8 @@ DP.Command("glyphs", "save the button picture names for a look", function()
             end
         end
     end
-    DP.Print("saved " .. #out .. " lines. /reload so I can read them.")
-end)
+end
+DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3, function() pcall(saveGlyphs) end) end)
 
 local function setGlyph(tex, fs, key)
     local atlas = glyphAtlas(key)
