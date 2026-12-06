@@ -186,16 +186,16 @@ end
 
 -- Keys whose "alone" is a game command (game menu, autorun) but that also have
 -- mixes: bound to the command; while L1 / R1 / L2 / R2 is held (out of a fight)
--- they're switched to our button. In a fight they stay ours (mixes work, alone
+-- they're switched to our button. In a fight they stay ours (mixes work; alone
 -- does nothing) - bindings can't change in a fight.
 -- (Tried first: triggers as emulated Shift / Ctrl - in controller mode the game
 -- never reports them held, so that couldn't work.)
 local swapOwner = CreateFrame("Frame")
 local swapKeys = {}  -- key -> its game command
 local swapOn = {}    -- key -> switched to our button now
--- Hold modifiers of the game (L1 / R1 targeting) stay the game's in a fight:
--- targeting matters more there than the mixes.
-local KEEP_IN_FIGHT = { GAMEPADLEFTTARGETMODIFIER = true, GAMEPADRIGHTTARGETMODIFIER = true }
+-- L1 / R1 (the game's hold-to-target) in a fight: ours too, so R2+L1 etc. work
+-- (user choice, like Controller Forever); alone they then cycle friend / enemy.
+local FIGHT_ALONE = { GAMEPADLEFTTARGETMODIFIER = "/targetfriend", GAMEPADRIGHTTARGETMODIFIER = "/targetenemy" }
 local function applySwap(want)
     if InCombatLockdown() then return end
     local changed = false
@@ -224,9 +224,9 @@ swapOwner:SetScript("OnUpdate", function()
     applySwap(want)
 end)
 DP.On("PLAYER_REGEN_DISABLED", function()
-    -- last chance before the fight: mixes over "alone", except the game's targeting holds
+    -- last chance before the fight: mixes over "alone"
     wipe(want)
-    for key, cmd in pairs(swapKeys) do want[key] = not KEEP_IN_FIGHT[cmd] end
+    for key in pairs(swapKeys) do want[key] = true end
     applySwap(want)
 end)
 
@@ -274,7 +274,7 @@ function Combo.Sync()
                     setState(b, m, states[m])
                     if states[m] then mixes = true end
                 end
-                setState(b, 0, nil)
+                setState(b, 0, FIGHT_ALONE[cmd] and { macrotext = FIGHT_ALONE[cmd] } or nil)
                 if mixes then swapKeys[key] = cmd end
                 DP.FreeKey(key)
             end
