@@ -500,3 +500,28 @@ DP.Command("debug", "print compact mode state", function()
             table.concat(slots, " ")))
     end
 end)
+
+-- /dpad watch: print every game controller bar / single button that shows or hides.
+local watching, watchHooked = false, {}
+DP.Command("watch", "print game controller bars as they show/hide (toggle)", function()
+    local u = unit()
+    if not u then DP.Print("no controller bars (controller mode off?)") return end
+    watching = not watching
+    DP.Print("watch " .. (watching and "on - now press L1 / R1 / both" or "off"))
+    if not watching then return end
+    local function watch(name, f)
+        if type(f) ~= "table" or not f.HookScript or watchHooked[f] then return end
+        watchHooked[f] = true
+        local function say(what)
+            if not watching then return end
+            local n = type(f.actionButtons) == "table" and #f.actionButtons or 0
+            DP.Print(string.format("%s %s (buttons: %d)", name, what, n))
+        end
+        f:HookScript("OnShow", function() say("SHOWN") end)
+        f:HookScript("OnHide", function() say("hidden") end)
+    end
+    for key, bar in pairs(u.actionBars) do watch("actionBars." .. tostring(key), bar) end
+    for key, v in pairs(u) do
+        if type(v) == "table" and v.GetObjectType and key ~= "actionBars" then watch("PageUnit." .. tostring(key), v) end
+    end
+end)
