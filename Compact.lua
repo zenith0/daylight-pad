@@ -23,6 +23,8 @@ local RANGE_EVERY = 0.2
 local STEP_ASIDE = { "shortcutsBar", "friendlyTargetingBar", "hostileTargetingBar" }
 
 local holder, body, cells, label
+local comboCells = {}         -- L1, R1, L3, R3, Create, Options (Combo.lua)
+local lastMix = 0
 local FULL_EVERY = 0.5
 local sinceFull = 0
 local layer = 0
@@ -276,6 +278,17 @@ local function layout()
         c:ClearAllPoints()
         c:SetPoint("CENTER", holder, "BOTTOMLEFT", cx + dx * step, crossW / 2 + dy * step)
     end
+    -- the crosses' empty corners: shoulders outside top, Create / Options inside top, sticks inside bottom
+    local cxL, cxR, cy = crossW / 2, crossW + CROSS_GAP + crossW / 2, crossW / 2
+    local spots = {
+        PADLSHOULDER = { cxL - step, cy + step }, PADSOCIAL = { cxL + step, cy + step }, PADLSTICK = { cxL + step, cy - step },
+        PADRSHOULDER = { cxR + step, cy + step }, PADFORWARD = { cxR - step, cy + step }, PADRSTICK = { cxR - step, cy - step },
+    }
+    for _, c in ipairs(comboCells) do
+        local p = spots[c.comboKey]
+        c:ClearAllPoints()
+        c:SetPoint("CENTER", holder, "BOTTOMLEFT", p[1], p[2])
+    end
 end
 
 local function refreshGlyphs()
@@ -283,6 +296,7 @@ local function refreshGlyphs()
         local key = GetBindingKey("GAMEPADACTIONBUTTON" .. i) or PAD_KEYS[i]
         setGlyph(c.glyph, c.glyphText, key)
     end
+    for _, c in ipairs(comboCells) do setGlyph(c.glyph, c.glyphText, c.comboKey) end
 end
 
 local function build()
@@ -295,6 +309,13 @@ local function build()
     body:SetAllPoints()
     cells = {}
     for i = 1, 8 do cells[i] = makeCell(i) end
+    for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK", "PADSOCIAL", "PADFORWARD" }) do
+        local c = makeCell(0)
+        c.comboKey = key
+        local small = key ~= "PADLSHOULDER" and key ~= "PADRSHOULDER"
+        if small then c:SetSize(math.floor(CELL * 0.75), math.floor(CELL * 0.75)); skin(c) end
+        comboCells[#comboCells + 1] = c
+    end
     layout()
 
     label = CreateFrame("Frame", nil, body)
@@ -452,6 +473,63 @@ local function paintCell(c, b)
     paintProc(c, slot)
 end
 
+-- What a combo key does for the mix held now: spell / item / macro / game command.
+local function comboSpell(d)
+    if d.spell then return d.spell end
+    local name = d.macrotext and d.macrotext:match("^/cast%s+!?(.-)%s*$")
+    if name and name ~= "" and not name:find("\n") then return name end
+end
+
+local function paintComboTint(c)
+    local sp = c.spell
+    if not sp or not C_Spell then return end
+    local usable, noMana = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(sp)
+    local inRange = C_Spell.IsSpellInRange and UnitExists("target") and C_Spell.IsSpellInRange(sp, "target")
+    if isSecret(usable) or isSecret(noMana) or isSecret(inRange) then return end
+    if inRange == false then c.icon:SetVertexColor(0.85, 0.2, 0.2)
+    elseif usable then c.icon:SetVertexColor(1, 1, 1)
+    elseif noMana then c.icon:SetVertexColor(0.4, 0.5, 1)
+    else c.icon:SetVertexColor(0.4, 0.4, 0.4) end
+end
+
+local function paintCombo(c, Combo)
+    local d = Combo.Get(c.comboKey, Combo.Held(c.comboKey))
+    c.spell = d and not d.command and comboSpell(d) or nil
+    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    c.icon:SetVertexColor(1, 1, 1)
+    c.count:SetText("")
+    c.cd:Clear(); c.chargeCd:Clear()
+    if not d then c.icon:Hide() return end
+    local tex = d.icon
+    local itemID = d.item and tonumber(tostring(d.item):match("(%d+)"))
+    if not tex and c.spell and C_Spell and C_Spell.GetSpellTexture then tex = C_Spell.GetSpellTexture(c.spell) end
+    if not tex and itemID and C_Item and C_Item.GetItemIconByID then tex = C_Item.GetItemIconByID(itemID) end
+    c.icon:SetTexture(tex or 134400)
+    c.icon:Show()
+    if c.spell and C_Spell and C_Spell.GetSpellCooldown then
+        local info = C_Spell.GetSpellCooldown(c.spell)
+        if type(info) == "table" then
+            local on = info.isActive
+            if on == nil or isSecret(on) then
+                on = not plain(info.duration) or (type(info.duration) == "number" and info.duration > 0)
+            end
+            sweep(c.cd, on, info.startTime, info.duration, info.modRate, C_Spell.GetSpellCooldownDuration, c.spell)
+        end
+        local ch = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(c.spell)
+        if type(ch) == "table" and plain(ch.maxCharges) and ch.maxCharges and ch.maxCharges > 1 and plain(ch.currentCharges) then
+            c.count:SetText(ch.currentCharges)
+        end
+    elseif itemID and C_Item then
+        local start, dur, enable = C_Item.GetItemCooldown and C_Item.GetItemCooldown(itemID)
+        if plain(start) and plain(dur) then
+            sweep(c.cd, enable and dur and dur > 0, start, dur)
+        end
+        local n = C_Item.GetItemCount and C_Item.GetItemCount(itemID)
+        if plain(n) and n and n > 1 then c.count:SetText(n) end
+    end
+    paintComboTint(c)
+end
+
 local function refresh()
     dirty = false
     local u = unit()
@@ -478,11 +556,16 @@ local function refresh()
             c.cd:Clear(); c.chargeCd:Clear()
         end
     end
+    local Combo = DP.Combo
+    for _, c in ipairs(comboCells) do
+        if Combo then paintCombo(c, Combo) else c.icon:Hide() end
+    end
     showLabel(layer)
 end
 
 local function refreshRange()
     for _, c in ipairs(cells) do paintTint(c, c.slot) end
+    for _, c in ipairs(comboCells) do paintComboTint(c) end
 end
 
 ---------------------------------------------------------------------------
@@ -559,6 +642,11 @@ local function onUpdate(_, elapsed)
     local l = heldLayer()
     if l ~= layer then
         layer = l
+        dirty = true
+    end
+    local mix = DP.Combo and DP.Combo.Held() or 0
+    if mix ~= lastMix then
+        lastMix = mix
         dirty = true
     end
     sinceFull = sinceFull + elapsed

@@ -136,8 +136,15 @@ local function macroEntry(name, label, icon, body)
     }
 end
 
+-- Game commands: only as a plain key binding (a combo key pressed alone).
+local COMMANDS = {
+    { command = "TOGGLEAUTORUN", label = "Autorun", icon = "Interface\\Icons\\Ability_Rogue_Sprint" },
+}
 local function windowItems()
     local out = {}
+    for _, c in ipairs(COMMANDS) do
+        out[#out + 1] = { label = c.label, icon = c.icon, key = "c:" .. c.command, command = c.command }
+    end
     for _, w in ipairs(WINDOWS) do
         local body = windowBody(w)
         if body then out[#out + 1] = macroEntry("DP:" .. w.key, w.label, "Interface\\Icons\\" .. w.icon, body) end
@@ -251,6 +258,7 @@ local function slotKey(slot)
 end
 
 local function comboKey(d)
+    if d.command then return "c:" .. d.command end
     if d.spell then return "s:" .. spellName(d.spell) end
     if d.item then return "i:" .. (tostring(d.item):match("(%d+)") or d.item) end
     if d.macrotext then return "m:" .. trim(d.macrotext) end
@@ -280,7 +288,14 @@ local function whereBound()
         end
     end
     for key, states in pairs(Combo.All()) do
-        for m, d in pairs(states) do add(comboKey(d), m, key) end
+        for m, d in pairs(states) do
+            if not d.command then add(comboKey(d), m, key) end
+        end
+    end
+    for _, c in ipairs(COMMANDS) do
+        for _, key in ipairs({ GetBindingKey(c.command) }) do
+            if Combo.Is(key) then add("c:" .. c.command, 0, key) end
+        end
     end
     return out
 end
@@ -555,6 +570,10 @@ end
 local function placeOn(key, m)
     local it = placing
     if not it or InCombatLockdown() then return end
+    if it.command and BAR_INDEX[key] then
+        DP.Print(it.label .. " can't go on the D-pad or face buttons (those are the game's bar). Use L1, R1, L3, R3, Create, Options or the touchpad press.")
+        return
+    end
     if BAR_INDEX[key] then
         local layer = LAYER_OF_MIX[m]
         if not layer then

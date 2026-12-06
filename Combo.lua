@@ -172,7 +172,17 @@ function Combo.Sync()
             b:SetAttribute("useOnKeyDown", not (own and heldByOthers(c, own)))
             local states = c[key] or {}
             local any = false
-            for m = 0, 15 do
+            local cmd = states[0] and states[0].command
+            if cmd then
+                -- A game command (Autorun...): the key itself is bound to it, no mixes.
+                for m = 0, 15 do setState(b, m, nil) end
+                if GetBindingAction(key) ~= cmd then
+                    SetBinding(key, cmd)
+                    SaveBindings(GetCurrentBindingSet())
+                end
+                DP.FreeKey(key)
+            end
+            for m = 0, cmd and -1 or 15 do
                 setState(b, m, states[m])
                 if states[m] then any = true end
             end
@@ -194,7 +204,22 @@ function Combo.Assign(key, m, it)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     if OWN[key] and has(m, OWN[key]) then return end
     local c = store()
+    tried[key] = nil
+    if it.command then
+        -- The game runs commands only from a plain key binding: the key alone, nothing mixed.
+        if m ~= 0 then
+            DP.Print(it.label .. " works only on a button pressed alone (the game allows it only as a plain key binding).")
+            return
+        end
+        local had = false
+        for mm in pairs(c[key] or {}) do if mm ~= 0 then had = true end end
+        c[key] = { [0] = { label = it.label, icon = it.icon, command = it.command } }
+        Combo.Sync()
+        DP.Print(it.label .. " is on " .. Combo.LABEL[key] .. "." .. (had and (" Its other mixes are gone (a game command can't mix).") or ""))
+        return
+    end
     c[key] = c[key] or {}
+    if c[key][0] and c[key][0].command then c[key][0] = nil end
     c[key][m] = { label = it.label, icon = it.icon, spell = it.direct.spell, item = it.direct.item, macrotext = it.direct.macrotext }
     Combo.Sync()
     local mod = Combo.ModName(m)
