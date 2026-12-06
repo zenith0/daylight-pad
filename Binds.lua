@@ -130,7 +130,11 @@ local function macroEntry(name, label, icon, body)
         label = label, icon = icon, key = "m:" .. body, direct = { macrotext = body },
         pickup = function()
             local idx = ensureMacro(name, icon, body)
-            if idx then PickupMacro(idx) end
+            idx = GetMacroIndexByName(name) or idx -- editing can re-sort the macros
+            if DP.debugBind ~= false then
+                DP.Print(string.format("debug: macro %s idx=%s info=%s", name, tostring(idx), tostring(idx and GetMacroInfo(idx))))
+            end
+            if idx and idx > 0 then PickupMacro(idx) end
         end,
     }
 end
@@ -590,8 +594,12 @@ local function placeOn(key, m)
         end
         ClearCursor()
         it.pickup()
+        local c1, c2 = GetCursorInfo()
+        local before = slotKey(slot)
         PlaceAction(slot)
         ClearCursor()
+        DP.Print(string.format("debug: slot=%s cursor=%s %s before=%s after=%s want=%s", tostring(slot), tostring(c1),
+            tostring(c2), tostring(before), tostring(slotKey(slot)), tostring(it.key)))
         local mod = Combo.ModName(m)
         DP.Print(it.label .. " is on " .. (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key] .. ".")
     else
