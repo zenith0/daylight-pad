@@ -3,7 +3,8 @@
 --   hunter + ranged      -> Auto Shot
 --   else                 -> melee Attack
 -- Only while a living enemy is targeted (secure state driver, works in combat).
--- No enemy: Square stays the game's own (Interact).
+-- No enemy, out of combat: Square = the game's Interact with target (bobber,
+-- herbs, NPCs). In combat with no enemy: the game's own button.
 -- LT / RT / LT+RT + Square still press the game's layer buttons.
 -- The rule is set out of combat (WoW rule); weapon swaps update after combat.
 local _, ns = ...
@@ -22,9 +23,12 @@ button:RegisterForClicks("AnyDown", "AnyUp")
 -- Bind Square to our button only while an enemy is targeted.
 header:SetAttribute("_onstate-sq", [[
     self:ClearBindings()
-    if newstate == "atk" and self:GetAttribute("enabled") then
-        local key = self:GetAttribute("key")
-        if key then self:SetBindingClick(true, key, "DaylightPadSquare") end
+    local key = self:GetAttribute("key")
+    if not key or not self:GetAttribute("enabled") then return end
+    if newstate == "atk" then
+        self:SetBindingClick(true, key, "DaylightPadSquare")
+    elseif newstate == "int" and not self:GetAttribute("trig") then
+        self:SetBinding(true, key, "INTERACTTARGET")
     end
 ]])
 
@@ -103,7 +107,20 @@ function Square.Sync()
         header:SetAttribute("key", GetBindingKey("GAMEPADACTIONBUTTON5") or "PAD3")
         header:SetAttribute("enabled", DP.Setting("squareAttack") and true or nil)
         -- (Re)start the driver, then re-run the state so the binding follows the new settings.
-        RegisterStateDriver(header, "sq", "[harm,nodead] atk; idle")
+        RegisterStateDriver(header, "sq", "[harm,nodead] atk; [combat] idle; int")
+        header:Execute([[ self:RunAttribute("_onstate-sq", "sq", self:GetAttribute("state-sq")) ]])
+    end)
+end
+
+-- Out of combat a held trigger / shoulder gives Square back to the game's layer buttons.
+do
+    local was = false
+    CreateFrame("Frame"):SetScript("OnUpdate", function()
+        if InCombatLockdown() then return end
+        local held = DP.Combo and DP.Combo.Held() ~= 0 or false
+        if held == was then return end
+        was = held
+        header:SetAttribute("trig", held or nil)
         header:Execute([[ self:RunAttribute("_onstate-sq", "sq", self:GetAttribute("state-sq")) ]])
     end)
 end
