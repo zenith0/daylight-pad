@@ -187,3 +187,29 @@ do
         note(string.format("  %s %s %s %s %s", e, tostring(a), tostring(b), tostring(c), tostring(d)))
     end)
 end
+
+-- (diag, temporary) which game bars show / hide while L2 / R2 are held.
+do
+    local last
+    CreateFrame("Frame"):SetScript("OnUpdate", function()
+        local main = _G.GamepadMainActionBarFrame
+        local u = main and main.PageUnit
+        if not u or not DP.char then return end
+        local m = DP.Combo and DP.Combo.Held() or 0
+        local parts = {}
+        for k, bar in pairs(u.actionBars or {}) do
+            if type(bar) == "table" and bar.IsShown then
+                parts[#parts + 1] = k .. "=" .. (bar:IsShown() and "S" or "-") .. (bar:IsVisible() and "V" or "-")
+            end
+        end
+        table.sort(parts)
+        local s = "mix=" .. m .. " " .. table.concat(parts, " ")
+        if s ~= last then
+            last = s
+            local d = DP.char.diag3 or {}
+            d[#d + 1] = s
+            while #d > 20 do table.remove(d, 1) end
+            DP.char.diag3 = d
+        end
+    end)
+end
