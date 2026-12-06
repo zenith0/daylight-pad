@@ -223,6 +223,118 @@ local function setGlyph(tex, fs, key)
     end
 end
 
+---------------------------------------------------------------------------
+-- The look of Daylight UI's own action buttons (its Action Bars look settings,
+-- read live): a shell with the Daylight border around a cropped icon with a soft
+-- inner shadow; face buttons round, the D-pad side square, as Daylight dresses the
+-- game's controller bars; out of range / short of power fades the icon; a proc
+-- lights the border in the accent; a press dips the icon. Own code, Daylight's media.
+---------------------------------------------------------------------------
+local MEDIA = "Interface\\AddOns\\DaylightUI\\Media\\"
+local SHADE, FADE, DIP, SWIPE_A = 0.55, 0.4, 1, 0.7
+
+local function look()
+    local API = DP.API
+    if not (API and API.GetSetting) then return {} end
+    local ok, L = pcall(API.GetSetting, "ActionBars", "look")
+    return ok and type(L) == "table" and L or {}
+end
+
+local function px(frame, n)
+    local _, h = GetPhysicalScreenSize()
+    local sc = frame:GetEffectiveScale()
+    if not h or h == 0 or not sc or sc == 0 then return n end
+    return n * 768 / h / sc
+end
+
+local function cropOf()
+    local S = _G.DaylightUI and _G.DaylightUI.Style
+    local c = S and S.ICON_CROP
+    if type(c) == "table" and #c == 4 then return c[1], c[2], c[3], c[4] end
+    return 0.08, 0.92, 0.08, 0.92
+end
+
+local function rgb(c, fr, fg, fb)
+    if type(c) == "table" then
+        if type(c[1]) == "number" then return c[1], c[2], c[3] end
+        if type(c.r) == "number" then return c.r, c.g, c.b end
+    end
+    return fr, fg, fb
+end
+
+local function restColors()
+    local S = _G.DaylightUI and _G.DaylightUI.Style
+    local b, n
+    if S and S.RestColorsOf then
+        local ok, x, y = pcall(S.RestColorsOf, nil, true)
+        if ok then b, n = x, y end
+    end
+    b = b or (S and S.BORDER)
+    n = n or (S and S.BAND)
+    local br, bg, bb = rgb(b, 0, 0, 0)
+    local nr, ng, nb = rgb(n, 0.72, 0.70, 0.66)
+    return br, bg, bb, nr, ng, nb
+end
+
+local function borderPx(L)
+    if L.borderStyle == "none" then return 0 end
+    return type(L.border) == "number" and L.border or 3
+end
+
+-- (Re)dress a cell: after build, a resize or a scale change, and on StyleChanged.
+local function dress(c)
+    local L = look()
+    local API = DP.API
+    local T = px(c, borderPx(L))
+    c.T = T
+    if c.round then
+        local file = MEDIA .. "shape-circle.png"
+        c.mask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        local br, bg, bb, nr, ng, nb = restColors()
+        c.outer:SetTexture(file); c.outer:SetVertexColor(br, bg, bb, 1); c.outer:SetShown(T > 0)
+        local band = px(c, 1)
+        c.band:SetTexture(file); c.band:SetVertexColor(nr, ng, nb, 1)
+        c.band:ClearAllPoints()
+        c.band:SetPoint("TOPLEFT", band, -band); c.band:SetPoint("BOTTOMRIGHT", -band, band)
+        c.band:SetShown((L.borderStyle == nil or L.borderStyle == "daylight") and T >= 3 * band)
+        c.hole:SetTexture(MEDIA .. "shape-circle-hole.png", "CLAMPTOWHITE", "CLAMPTOWHITE")
+        c.hole:ClearAllPoints()
+        c.hole:SetPoint("TOPLEFT", T, -T); c.hole:SetPoint("BOTTOMRIGHT", -T, T)
+        c.bg:SetTexture(file)
+        local S = _G.DaylightUI and _G.DaylightUI.Style
+        local r, g, b = rgb(S and S.BACKGROUND, 0.078, 0.078, 0.09)
+        c.bg:SetVertexColor(r, g, b, S and S.BACKGROUND_ALPHA or 0.85)
+        c.bg:ClearAllPoints()
+        c.bg:SetPoint("TOPLEFT", T, -T); c.bg:SetPoint("BOTTOMRIGHT", -T, T)
+        c.shadow:SetTexture(MEDIA .. "shape-circle-shadow.png")
+        local e = (c:GetWidth() or CELL) * (128 / 96 - 1) / 2
+        c.shadow:ClearAllPoints()
+        c.shadow:SetPoint("TOPLEFT", -e, e); c.shadow:SetPoint("BOTTOMRIGHT", e, -e)
+        c.shadow:SetShown(L.shadow ~= false)
+        for _, cd in ipairs({ c.cd, c.chargeCd }) do
+            cd:SetSwipeTexture(file)
+            if cd.SetUseCircularEdge then cd:SetUseCircularEdge(true) end
+        end
+    elseif API and API.Skin then
+        API.Skin(c, { borderPx = borderPx(L), noBevel = true, noBorder = L.borderStyle == "none" or nil,
+            shadowAlpha = L.shadow == false and 0 or nil })
+    end
+    c.icon:ClearAllPoints()
+    c.icon:SetPoint("TOPLEFT", T, -T)
+    c.icon:SetPoint("BOTTOMRIGHT", -T, T)
+    c.edge:ClearAllPoints()
+    c.edge:SetPoint("TOPLEFT", -1, 1); c.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+end
+
+local function setDip(c, on)
+    local d = on and px(c, DIP) or 0
+    local T = (c.T or 0) + d
+    c.icon:ClearAllPoints()
+    c.icon:SetPoint("TOPLEFT", T, -T)
+    c.icon:SetPoint("BOTTOMRIGHT", -T, T)
+    c.press:SetShown(on)
+end
+
 local function makeText(parent, size, justify)
     local API = DP.API
     if API and API.Text then return API.Text(parent, size, justify) end
@@ -231,41 +343,109 @@ local function makeText(parent, size, justify)
     return fs
 end
 
-local function skin(frame)
-    local API = DP.API
-    if API and API.Skin then API.Skin(frame, { borderPx = 1, noBevel = true }) end
-end
-
-local function makeCell(i)
+local function makeCell(i, round)
     local c = CreateFrame("Frame", nil, body)
     c:SetSize(CELL, CELL)
-    skin(c)
+    c.round = round
     c.icon = c:CreateTexture(nil, "ARTWORK")
-    c.icon:SetPoint("TOPLEFT", 1, -1)
-    c.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    c.icon:SetTexCoord(cropOf())
+    if round then
+        c.shadow = c:CreateTexture(nil, "BACKGROUND", nil, -8)
+        c.shadow:SetVertexColor(0, 0, 0, 0.6)
+        c.outer = c:CreateTexture(nil, "BORDER", nil, 0)
+        c.outer:SetAllPoints()
+        c.band = c:CreateTexture(nil, "BORDER", nil, 1)
+        c.bg = c:CreateTexture(nil, "BORDER", nil, 2)
+        c.hole = c:CreateMaskTexture()
+        c.outer:AddMaskTexture(c.hole)
+        c.band:AddMaskTexture(c.hole)
+        c.mask = c:CreateMaskTexture()
+        c.mask:SetAllPoints(c.icon)
+        c.icon:AddMaskTexture(c.mask)
+    end
+    c.shade = c:CreateTexture(nil, "ARTWORK", nil, 2)
+    c.shade:SetAllPoints(c.icon)
+    c.shade:SetTexture(MEDIA .. "inner-shadow.png")
+    c.shade:SetAlpha(SHADE)
+    if round then c.shade:AddMaskTexture(c.mask) end
     c.cd = CreateFrame("Cooldown", nil, c, "CooldownFrameTemplate")
     c.cd:SetAllPoints(c.icon)
     c.cd:SetDrawEdge(false)
+    c.cd:SetSwipeTexture("Interface\\Buttons\\WHITE8X8")
+    c.cd:SetSwipeColor(0, 0, 0, SWIPE_A)
+    c.cd:SetHideCountdownNumbers(false)
     c.chargeCd = CreateFrame("Cooldown", nil, c, "CooldownFrameTemplate")
     c.chargeCd:SetAllPoints(c.icon)
     c.chargeCd:SetDrawSwipe(false)
     local top = CreateFrame("Frame", nil, c)
     top:SetAllPoints()
     top:SetFrameLevel(c.cd:GetFrameLevel() + 2)
+    local API = DP.API
+    if API and API.Font and c.cd.GetCountdownFontString then
+        local fs = c.cd:GetCountdownFontString()
+        if fs then fs:SetFont(API.Font(), 14, "OUTLINE") end
+    end
     c.count = makeText(top, "small", "RIGHT")
-    c.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    c.count:SetPoint("BOTTOMRIGHT", -2, 3)
     c.glyph = top:CreateTexture(nil, "OVERLAY")
     c.glyph:SetSize(GLYPH, GLYPH)
-    c.glyph:SetPoint("TOPLEFT", -3, 3)
-    c.glyphText = makeText(top, "tiny", "LEFT")
-    c.glyphText:SetPoint("TOPLEFT", 1, -1)
+    c.glyph:SetPoint("TOPRIGHT", 3, 3)
+    c.glyphText = makeText(top, "tiny", "RIGHT")
+    c.glyphText:SetPoint("TOPRIGHT", -2, -3)
     c.press = top:CreateTexture(nil, "OVERLAY")
     c.press:SetAllPoints(c.icon)
-    c.press:SetColorTexture(1, 1, 1, 0.3)
+    c.press:SetColorTexture(0, 0, 0, 0.3)
+    if round then c.press:AddMaskTexture(c.mask) end
     c.press:Hide()
+    -- proc: the border in the accent
+    c.edge = top:CreateTexture(nil, "OVERLAY", nil, -1)
+    if round then
+        c.edge:SetTexture(MEDIA .. "shape-circle.png")
+        local hm = top:CreateMaskTexture()
+        hm:SetTexture(MEDIA .. "shape-circle-hole.png", "CLAMPTOWHITE", "CLAMPTOWHITE")
+        hm:SetPoint("TOPLEFT", c, "TOPLEFT", 3, -3); hm:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -3, 3)
+        c.edge:AddMaskTexture(hm)
+    else
+        c.edgeSquare = true
+    end
+    c.edge:Hide()
     c.index = i
+    dress(c)
     return c
+end
+
+-- The accent border of a proc. Square cells use four thin strips.
+local function setEdge(c, on)
+    local r, g, b = 1, 0.82, 0.25
+    if DP.API and DP.API.Accent then r, g, b = DP.API.Accent() end
+    if c.edgeSquare then
+        if not c.strips then
+            c.strips = {}
+            local top = c.edge:GetParent()
+            for k = 1, 4 do c.strips[k] = top:CreateTexture(nil, "OVERLAY", nil, -1) end
+        end
+        local w = math.max(c.T or 2, px(c, 2))
+        local st = c.strips
+        st[1]:ClearAllPoints(); st[1]:SetPoint("TOPLEFT"); st[1]:SetPoint("TOPRIGHT"); st[1]:SetHeight(w)
+        st[2]:ClearAllPoints(); st[2]:SetPoint("BOTTOMLEFT"); st[2]:SetPoint("BOTTOMRIGHT"); st[2]:SetHeight(w)
+        st[3]:ClearAllPoints(); st[3]:SetPoint("TOPLEFT"); st[3]:SetPoint("BOTTOMLEFT"); st[3]:SetWidth(w)
+        st[4]:ClearAllPoints(); st[4]:SetPoint("TOPRIGHT"); st[4]:SetPoint("BOTTOMRIGHT"); st[4]:SetWidth(w)
+        for _, t in ipairs(st) do t:SetColorTexture(r, g, b, 1); t:SetShown(on) end
+    else
+        c.edge:SetVertexColor(r, g, b, 1)
+        c.edge:SetShown(on)
+    end
+end
+
+-- Icon state: fades when out of range or short of power, gray when unusable.
+local function setIconState(c, inRange, usable, noMana)
+    if inRange == false or (not usable and noMana) then
+        c.icon:SetVertexColor(1, 1, 1); c.icon:SetAlpha(FADE)
+    elseif usable == false then
+        c.icon:SetVertexColor(0.4, 0.4, 0.4); c.icon:SetAlpha(1)
+    else
+        c.icon:SetVertexColor(1, 1, 1); c.icon:SetAlpha(1)
+    end
 end
 
 local function layout()
@@ -308,12 +488,12 @@ local function build()
     body = CreateFrame("Frame", nil, holder)
     body:SetAllPoints()
     cells = {}
-    for i = 1, 8 do cells[i] = makeCell(i) end
+    for i = 1, 8 do cells[i] = makeCell(i, i >= 5) end -- face buttons round, as Daylight dresses them
     for _, key in ipairs({ "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK", "PADSOCIAL", "PADFORWARD" }) do
-        local c = makeCell(0)
+        local c = makeCell(0, false)
         c.comboKey = key
         local small = key ~= "PADLSHOULDER" and key ~= "PADRSHOULDER"
-        if small then c:SetSize(math.floor(CELL * 0.75), math.floor(CELL * 0.75)); skin(c) end
+        if small then c:SetSize(math.floor(CELL * 0.75), math.floor(CELL * 0.75)); dress(c) end
         comboCells[#comboCells + 1] = c
     end
     layout()
@@ -403,26 +583,16 @@ local function paintTint(c, slot)
     local usable, noMana = IsUsableAction(slot)
     local inRange = IsActionInRange and IsActionInRange(slot)
     if isSecret(usable) or isSecret(noMana) or isSecret(inRange) then return end
-    if inRange == false then
-        c.icon:SetVertexColor(0.85, 0.2, 0.2)
-    elseif usable then
-        c.icon:SetVertexColor(1, 1, 1)
-    elseif noMana then
-        c.icon:SetVertexColor(0.4, 0.5, 1)
-    else
-        c.icon:SetVertexColor(0.4, 0.4, 0.4)
-    end
+    setIconState(c, inRange, usable, noMana)
 end
 
 local function paintProc(c, slot)
-    local API = DP.API
-    if not (API and API.GlowAround) then return end
     local id = slot and spellOf(slot)
     local O = C_SpellActivationOverlay
     local on = plain(id) and type(O) == "table" and O.IsSpellOverlayed and O.IsSpellOverlayed(id) == true or false
     if c.proc ~= on then
         c.proc = on
-        API.GlowAround(c, on)
+        setEdge(c, on)
     end
 end
 
@@ -441,11 +611,11 @@ local function paintSpecial(c, b)
         local ok, l, r, t, bt = pcall(sp.GetTexCoord, sp)
         if ok and plain(l) then c.icon:SetTexCoord(l, r, t, bt) end
     end
-    c.icon:SetVertexColor(1, 1, 1)
+    c.icon:SetVertexColor(1, 1, 1); c.icon:SetAlpha(1)
     c.icon:Show()
     c.count:SetText("")
     c.cd:Clear(); c.chargeCd:Clear()
-    if c.proc and DP.API and DP.API.GlowAround then c.proc = false; DP.API.GlowAround(c, false) end
+    if c.proc then c.proc = false; setEdge(c, false) end
     return true
 end
 
@@ -455,7 +625,7 @@ local function paintCell(c, b)
         c.slot = nil
         return
     end
-    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    c.icon:SetTexCoord(cropOf())
     local slot = c.slot
     local tex = slot and GetActionTexture(slot)
     if type(tex) ~= "nil" then
@@ -486,17 +656,14 @@ local function paintComboTint(c)
     local usable, noMana = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(sp)
     local inRange = C_Spell.IsSpellInRange and UnitExists("target") and C_Spell.IsSpellInRange(sp, "target")
     if isSecret(usable) or isSecret(noMana) or isSecret(inRange) then return end
-    if inRange == false then c.icon:SetVertexColor(0.85, 0.2, 0.2)
-    elseif usable then c.icon:SetVertexColor(1, 1, 1)
-    elseif noMana then c.icon:SetVertexColor(0.4, 0.5, 1)
-    else c.icon:SetVertexColor(0.4, 0.4, 0.4) end
+    setIconState(c, inRange, usable, noMana)
 end
 
 local function paintCombo(c, Combo)
     local d = Combo.Get(c.comboKey, Combo.Held(c.comboKey))
     c.spell = d and not d.command and comboSpell(d) or nil
-    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    c.icon:SetVertexColor(1, 1, 1)
+    c.icon:SetTexCoord(cropOf())
+    c.icon:SetVertexColor(1, 1, 1); c.icon:SetAlpha(1)
     c.count:SetText("")
     c.cd:Clear(); c.chargeCd:Clear()
     if not d then c.icon:Hide() return end
@@ -549,7 +716,7 @@ local function refresh()
         if icon then
             c.slot = nil
             c.icon:SetTexture(icon)
-            c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            c.icon:SetTexCoord(cropOf())
             c.icon:SetVertexColor(1, 1, 1)
             c.icon:Show()
             c.count:SetText("")
@@ -600,6 +767,13 @@ local function uiWidth(f)
     return w * f:GetEffectiveScale() / UIParent:GetEffectiveScale()
 end
 
+-- Border widths are in screen pixels: dress again after a scale or look change.
+function Compact.Redress()
+    if not cells then return end
+    for _, c in ipairs(cells) do dress(c); if c.proc then setEdge(c, true) end end
+    for _, c in ipairs(comboCells) do dress(c) end
+end
+
 function Compact.Follow()
     if not active or layer ~= 0 then return end -- the top bar has its full size only with no trigger held
     local u = unit()
@@ -610,7 +784,10 @@ function Compact.Follow()
     local w0 = holder:GetWidth()
     if not (tx and tw and w0 and w0 > 0) then return end
     local scale = math.max(0.3, math.min(3, tw / w0))
-    if math.abs(holder:GetScale() - scale) > 0.005 then holder:SetScale(scale) end
+    if math.abs(holder:GetScale() - scale) > 0.005 then
+        holder:SetScale(scale)
+        Compact.Redress()
+    end
     holder:ClearAllPoints()
     holder:SetPoint("CENTER", UIParent, "CENTER", tx / scale, ty / scale)
 end
@@ -704,7 +881,7 @@ local function hookPress()
     Compact.pressHooked = true
     hooksecurefunc(util, "ApplyExtraButtonStyles", function(button, state)
         local c = btnToCell[button]
-        if c then c.press:SetShown(state == "PUSHED") end
+        if c then setDip(c, state == "PUSHED") end
     end)
 end
 
@@ -718,8 +895,9 @@ function DP.OnDaylightReady()
     if API and API.On then
         API.On("SettingChanged", function(scope)
             if scope == "DaylightPad" then Compact.Update() end
+            if scope == "ActionBars" then C_Timer.After(0, Compact.Redress) end
         end, "DaylightPad")
-        API.On("StyleChanged", function() if holder then for _, c in ipairs(cells) do skin(c) end end end, "DaylightPad")
+        API.On("StyleChanged", function() C_Timer.After(0, Compact.Redress) end, "DaylightPad")
     end
     if DP.me and DP.me.AddOptionsGroup then
         DP.me.AddOptionsGroup("ActionBars.bars", {
