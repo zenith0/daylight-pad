@@ -21,7 +21,9 @@ local CELL, GAP, CROSS_GAP = 36, 3, 22
 local GLYPH = 15
 local RANGE_EVERY = 0.2
 
-local holder, cells, label
+local holder, body, cells, label
+local FULL_EVERY = 0.5
+local sinceFull = 0
 local layer = 0
 local active = false
 local dirty = true
@@ -171,7 +173,7 @@ local function skin(frame)
 end
 
 local function makeCell(i)
-    local c = CreateFrame("Frame", nil, holder)
+    local c = CreateFrame("Frame", nil, body)
     c:SetSize(CELL, CELL)
     skin(c)
     c.icon = c:CreateTexture(nil, "ARTWORK")
@@ -227,11 +229,13 @@ local function build()
     holder:SetFrameStrata("MEDIUM")
     holder:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 120)
     holder:Hide()
+    body = CreateFrame("Frame", nil, holder)
+    body:SetAllPoints()
     cells = {}
     for i = 1, 8 do cells[i] = makeCell(i) end
     layout()
 
-    label = CreateFrame("Frame", nil, holder)
+    label = CreateFrame("Frame", nil, body)
     label:SetSize(80, 20)
     label:SetPoint("BOTTOM", holder, "TOP", 0, 4)
     label.a = label:CreateTexture(nil, "OVERLAY")
@@ -245,6 +249,7 @@ local function build()
 
     refreshGlyphs()
 
+    hooksecurefunc(holder, "SetPoint", function() Compact.AlignSoon() end)
     local me = DP.me
     if me and me.RegisterMover then
         me.RegisterMover(holder, "compact", "Compact controller bar", { "BOTTOM", UIParent, "BOTTOM", 0, 120 })
@@ -393,6 +398,61 @@ local function wanted()
     return true
 end
 
+---------------------------------------------------------------------------
+-- One block: line the game's controller frame up so its main cluster sits
+-- exactly under ours, same size. Its shortcuts bar, page numbers, target
+-- icons and L1 / R1 then show in our spot. Out of combat only (WoW rule);
+-- BarMover keeps it there when the game resets it.
+---------------------------------------------------------------------------
+local function uiCenter(f)
+    local x, y = f:GetCenter()
+    if not plain(x) or not plain(y) then return nil end
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return x * k - UIParent:GetWidth() / 2, y * k - UIParent:GetHeight() / 2
+end
+
+local function uiWidth(f)
+    local w = f:GetWidth()
+    if not plain(w) or w <= 0 then return nil end
+    return w * f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+end
+
+function Compact.Align()
+    if not active or not DP.char then return end
+    local u, main = unit()
+    local top = u and u.actionBars.topBar
+    if type(top) ~= "table" then return end
+    local hx, hy = uiCenter(holder)
+    local mx, my = uiCenter(main)
+    local tw, hw = uiWidth(top), uiWidth(holder)
+    if not (hx and mx and tw and hw) then return end
+    local s = DP.char.bars or { x = mx, y = my, scale = main:GetScale() }
+    DP.char.bars = s
+    -- 1) size: the game's cluster as wide as ours
+    local scale = math.max(0.3, math.min(3, main:GetScale() * hw / tw))
+    if math.abs(scale - s.scale) > 0.005 then
+        s.scale = scale
+        s.x, s.y = mx, my
+        DP.BarMover.Apply()
+    end
+    -- 2) place: shift the frame by however far its cluster is from ours
+    local tx, ty = uiCenter(top)
+    mx, my = uiCenter(main)
+    if not (tx and mx) then return end
+    s.x, s.y = mx + (hx - tx), my + (hy - ty)
+    DP.BarMover.Apply()
+end
+
+local alignPending = false
+function Compact.AlignSoon()
+    if alignPending then return end
+    alignPending = true
+    C_Timer.After(0.1, function()
+        alignPending = false
+        DP.AfterCombat("compact:align", Compact.Align)
+    end)
+end
+
 function Compact.Update()
     if not DP.ready then return end
     if not holder then build() end
@@ -401,7 +461,12 @@ function Compact.Update()
         active = want
         hideGameBars(want)
         holder:SetShown(want)
-        if want then refreshGlyphs() end
+        if want then
+            refreshGlyphs()
+            C_Timer.After(0.5, function() dirty = true end)
+            C_Timer.After(1.5, function() dirty = true end)
+            Compact.AlignSoon()
+        end
     end
     if active then dirty = true end
 end
@@ -413,7 +478,17 @@ local function onUpdate(_, elapsed)
         layer = l
         dirty = true
     end
+    sinceFull = sinceFull + elapsed
+    if sinceFull >= FULL_EVERY then
+        sinceFull = 0
+        dirty = true
+    end
     if dirty then refresh() end
+    -- L1 / R1: the game's shortcuts bar shows in our spot, so our buttons step aside.
+    local u = unit()
+    local sc = u and u.actionBars.shortcutsBar
+    local scOn = type(sc) == "table" and sc:IsVisible() and (sc:GetAlpha() or 0) > 0.05
+    body:SetShown(not scOn)
     sinceRange = sinceRange + elapsed
     if sinceRange >= RANGE_EVERY then
         sinceRange = 0
@@ -461,6 +536,7 @@ function DP.OnDaylightReady()
         API.On("SettingChanged", function(scope)
             if scope == "DaylightPad" then Compact.Update() end
         end, "DaylightPad")
+        API.On("UnlockChanged", function() Compact.AlignSoon() end, "DaylightPad")
         API.On("StyleChanged", function() if holder then for _, c in ipairs(cells) do skin(c) end end end, "DaylightPad")
     end
     if DP.me and DP.me.AddOptionsGroup then

@@ -266,6 +266,10 @@ local function makeBox()
 end
 
 function Mover.Open()
+    if DP.Setting("compact") then
+        DP.Print("compact mode is on: the controller bars follow the compact bar. Move it with /dui unlock.")
+        return
+    end
     if InCombatLockdown() then
         DP.Print("not in combat.")
         return
