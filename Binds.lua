@@ -70,6 +70,9 @@ local WINDOWS = {
     { key = "menu", label = "Game menu", icon = "INV_Misc_Gear_01",
       open = function() return call("ToggleGameMenu") end,
       has = function() return _G.ToggleGameMenu end },
+    { key = "bindlist", label = "This bind list", icon = "INV_Misc_Note_05",
+      open = function() Binds.Toggle() return true end,
+      has = function() return true end },
 }
 local BY_KEY = {}
 for _, w in ipairs(WINDOWS) do BY_KEY[w.key] = w end
