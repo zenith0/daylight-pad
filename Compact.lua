@@ -176,16 +176,32 @@ local function gameParts(u)
     for _, key in pairs(LAYER_BARS) do list[#list + 1] = u.actionBars[key] end
     list[#list + 1] = u.LeftClassAction
     list[#list + 1] = u.RightClassAction
-    list[#list + 1] = u.LeftShoulderIcon
-    list[#list + 1] = u.LeftShoulderBackground
-    list[#list + 1] = u.RightShoulderIcon
-    list[#list + 1] = u.RightShoulderBackground
     return list
+end
+
+-- The L1 / R1 target marks: the game animates their alpha, so hide them outright.
+local MARKS = { "LeftShoulderIcon", "LeftShoulderBackground", "RightShoulderIcon", "RightShoulderBackground" }
+local marksHidden, marksHooked = false, {}
+local function hideMarks(u, on)
+    marksHidden = on
+    for _, k in ipairs(MARKS) do
+        local t = u[k]
+        if type(t) == "table" and t.Hide then
+            if on and not marksHooked[t] then
+                marksHooked[t] = true
+                local function again(self) if marksHidden then self:Hide() end end
+                hooksecurefunc(t, "Show", again)
+                hooksecurefunc(t, "SetShown", again)
+            end
+            if on then t:Hide() else t:Show() end
+        end
+    end
 end
 
 local function hideGameBars(on)
     local u = unit()
     if not u then return end
+    hideMarks(u, on)
     for _, bar in ipairs(gameParts(u)) do
         if type(bar) == "table" and bar.SetAlpha then
             if on then
@@ -1036,19 +1052,3 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
 end)
 
 
--- (diag, temporary) why the L1 / R1 icons still show.
-DP.On("PLAYER_ENTERING_WORLD", function()
-    C_Timer.After(8, function()
-        local u = unit()
-        local out = { "active=" .. tostring(active) .. " want=" .. tostring(wanted())
-            .. " holder=" .. tostring(holder and holder:IsShown()) .. " a=" .. tostring(holder and holder:GetAlpha()) }
-        for _, k in ipairs({ "LeftShoulderIcon", "RightShoulderIcon", "LeftShoulderBackground" }) do
-            local t = u and u[k]
-            if t then
-                out[#out + 1] = string.format("%s a=%s vis=%s hid=%s hook=%s atlas=%s", k, tostring(t:GetAlpha()),
-                    tostring(t:IsVisible()), tostring(hiddenBars[t]), tostring(alphaHooked[t]), tostring(t.GetAtlas and t:GetAtlas()))
-            end
-        end
-        DP.char.diag = out
-    end)
-end)
