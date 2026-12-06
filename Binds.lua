@@ -32,7 +32,6 @@ local WINDOWS = {
     { key = "achievements", label = "Achievements", icon = "Achievement_General", buttons = { "AchievementMicroButton" } },
     { key = "journal", label = "Dungeon journal", icon = "INV_Misc_Book_17", buttons = { "EJMicroButton" } },
     { key = "calendar", label = "Calendar", icon = "INV_Misc_PocketWatch_01", buttons = { "GameTimeFrame" } },
-    { key = "menu", label = "Game menu", icon = "INV_Misc_Gear_01", buttons = { "MainMenuMicroButton" } },
     { key = "bindlist", label = "This bind list", icon = "INV_Misc_Note_05", buttons = { "DPOpen_bindlist" } },
 }
 
@@ -139,6 +138,7 @@ end
 -- Game commands: only as a plain key binding (a combo key pressed alone).
 local COMMANDS = {
     { command = "TOGGLEAUTORUN", label = "Autorun", icon = "Interface\\Icons\\Ability_Rogue_Sprint" },
+    { command = "TOGGLEGAMEMENU", label = "Game menu", icon = "Interface\\Icons\\INV_Misc_Gear_01" },
 }
 local function windowItems()
     local out = {}
