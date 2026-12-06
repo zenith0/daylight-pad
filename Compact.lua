@@ -1030,38 +1030,3 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
         end
     end
 end)
-
--- (diag, temporary) paging while in a form.
-DP.On("PLAYER_ENTERING_WORLD", function()
-    C_Timer.After(8, function()
-        local out = {}
-        out[#out + 1] = "bonusOffset=" .. tostring(GetBonusBarOffset and GetBonusBarOffset())
-            .. " form=" .. tostring(GetShapeshiftForm and GetShapeshiftForm())
-            .. " cvar=" .. tostring(GetCVar("GamepadStanceBarOverride"))
-        local u = unit()
-        if u then
-            for _, over in ipairs(u.overrideBars or {}) do
-                out[#out + 1] = "override " .. tostring(over.DisplayName) .. " active=" .. tostring(over.isOverrideBarActive)
-            end
-            for l = 0, 3 do
-                local bar = u.actionBars[LAYER_BARS[l]]
-                local shown = shownBar(u, bar)
-                for _, i in ipairs({ 2 }) do
-                    local b = gameButton(bar, i)
-                    local sb = type(shown) == "table" and gameButton(shown, i)
-                    local function info(x)
-                        if not x then return "-" end
-                        local ok, calc = pcall(x.CalculateAction, x)
-                        local a = x.action
-                        local k1, id1 = GetActionInfo(a or 0)
-                        local k2, id2 = GetActionInfo(calc or 0)
-                        return string.format("action=%s(%s %s) calc=%s(%s %s)", tostring(a), tostring(k1), tostring(id1),
-                            tostring(calc), tostring(k2), tostring(id2))
-                    end
-                    out[#out + 1] = LAYER_BARS[l] .. " up: base " .. info(b) .. " | shown " .. (shown == bar and "same" or info(sb))
-                end
-            end
-        end
-        DP.char.diag = out
-    end)
-end)
