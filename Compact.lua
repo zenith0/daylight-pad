@@ -20,6 +20,7 @@ local CROSS = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 }, {
 local CELL, GAP, CROSS_GAP = 36, 3, 22
 local GLYPH = 15
 local RANGE_EVERY = 0.2
+local STEP_ASIDE = { "shortcutsBar", "friendlyTargetingBar", "hostileTargetingBar" }
 
 local holder, body, cells, label
 local FULL_EVERY = 0.5
@@ -526,11 +527,17 @@ local function onUpdate(_, elapsed)
         dirty = true
     end
     if dirty then refresh() end
-    -- L1 / R1: the game's shortcuts bar shows in our spot, so our buttons step aside.
+    -- L1 / R1: the game's shortcuts or target bars show in our spot, so our buttons step aside.
     local u = unit()
-    local sc = u and u.actionBars.shortcutsBar
-    local scOn = type(sc) == "table" and sc:IsVisible() and (sc:GetAlpha() or 0) > 0.05
-    body:SetShown(not scOn)
+    local other = false
+    for _, key in ipairs(STEP_ASIDE) do
+        local bar = u and u.actionBars[key]
+        if type(bar) == "table" and bar:IsVisible() and (bar:GetAlpha() or 0) > 0.05 then
+            other = true
+            break
+        end
+    end
+    body:SetShown(not other)
     sinceRange = sinceRange + elapsed
     if sinceRange >= RANGE_EVERY then
         sinceRange = 0
