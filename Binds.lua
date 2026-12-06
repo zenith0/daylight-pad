@@ -232,14 +232,11 @@ for k, v in pairs(Combo.LABEL) do BTN_LABEL[k] = v end
 -- group order: alone, the game's trigger layers, then L1 / R1 mixes
 local MIX_ORDER = { 0, 4, 8, 12, 1, 2, 5, 6, 9, 10, 13, 14, 3, 7, 11, 15 }
 
+local LAYER_NUM = { n = 0, lt = 1, rt = 2, both = 3 }
 local function barSlot(layer, i)
-    local main = _G.GamepadMainActionBarFrame
-    local bars = main and main.PageUnit and main.PageUnit.actionBars
-    local bar = bars and bars[LAYER_BAR[layer]]
-    if not bar then return nil end
-    local b = bar.GetActionButtonByIndex and bar:GetActionButtonByIndex(i) or (bar.actionButtons and bar.actionButtons[i])
-    local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action")))
-    if type(slot) == "number" and slot > 0 then return slot end
+    local slot, why = DP.BarSlot(LAYER_NUM[layer], i)
+    if not slot and DP.debugBind then DP.Print("bar slot " .. layer .. " " .. i .. ": " .. tostring(why)) end
+    return slot, why
 end
 
 local function slotKey(slot)
@@ -564,8 +561,8 @@ local function placeOn(key, m)
             DP.Print("D-pad and face buttons mix with L2 / R2 only.")
             return
         end
-        local slot = barSlot(layer, BAR_INDEX[key])
-        if not slot then DP.Print("controller bars not found (controller mode on?).") return end
+        local slot, why = barSlot(layer, BAR_INDEX[key])
+        if not slot then DP.Print("no game bar slot for that button (" .. tostring(why) .. "). Type /dpad dump and send it.") return end
         ClearCursor()
         it.pickup()
         PlaceAction(slot)

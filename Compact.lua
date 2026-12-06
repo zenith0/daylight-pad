@@ -94,6 +94,22 @@ local function slotOf(b)
     if plain(slot) and type(slot) == "number" and slot > 0 then return slot end
 end
 
+-- The action slot behind game bar button i of a layer (0 none, 1 LT, 2 RT, 3 both).
+-- Same lookup the compact bar paints from. Base bar first, the shown override second.
+function DP.BarSlot(l, i)
+    local u = unit()
+    local bar = u and u.actionBars[LAYER_BARS[l]]
+    if type(bar) ~= "table" then return nil, "nobar" end
+    local b = gameButton(bar, i)
+    local slot = b and slotOf(b)
+    if slot then return slot end
+    local shown = shownBar(u, bar)
+    b = type(shown) == "table" and gameButton(shown, i)
+    slot = b and slotOf(b)
+    if slot then return slot end
+    return nil, b and "noslot" or "nobutton"
+end
+
 local function vehicleLike()
     return (HasVehicleActionBar and HasVehicleActionBar() == true)
         or (HasOverrideActionBar and HasOverrideActionBar() == true)
