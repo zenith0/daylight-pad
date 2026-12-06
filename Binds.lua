@@ -585,10 +585,18 @@ local function placeOn(key, m)
         if not slot then DP.Print("no game bar slot for that button (" .. tostring(why) .. ").") return end
         ClearCursor()
         it.pickup()
+        if not GetCursorInfo() then
+            DP.Print("couldn't pick up " .. it.label .. " (macro slots full?). Nothing changed.")
+            return
+        end
         PlaceAction(slot)
         ClearCursor()
         local mod = Combo.ModName(m)
-        DP.Print(it.label .. " is on " .. (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key] .. ".")
+        if slotKey(slot) == it.key then
+            DP.Print(it.label .. " is on " .. (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key] .. ".")
+        else
+            DP.Print("placing " .. it.label .. " didn't stick (slot " .. slot .. "). Tell Claude.")
+        end
     else
         Combo.Assign(key, m, it)
     end

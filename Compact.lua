@@ -112,11 +112,12 @@ function DP.BarSlot(l, i)
     local u = unit()
     local bar = u and u.actionBars[LAYER_BARS[l]]
     if type(bar) ~= "table" then return nil, "nobar" end
-    local b = gameButton(bar, i)
+    -- the bar you see first (Shadowform, stances... lay their own bar over it)
+    local shown = shownBar(u, bar)
+    local b = type(shown) == "table" and gameButton(shown, i)
     local slot = b and slotOrCalc(b)
     if slot then return slot end
-    local shown = shownBar(u, bar)
-    b = type(shown) == "table" and gameButton(shown, i)
+    b = gameButton(bar, i)
     slot = b and slotOrCalc(b)
     if slot then return slot end
     return nil, (b and "noslot" or "nobutton") .. " layer " .. l .. " button " .. i
