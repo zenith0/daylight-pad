@@ -1035,3 +1035,20 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
     end
 end)
 
+
+-- (diag, temporary) why the L1 / R1 icons still show.
+DP.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(8, function()
+        local u = unit()
+        local out = { "active=" .. tostring(active) .. " want=" .. tostring(wanted())
+            .. " holder=" .. tostring(holder and holder:IsShown()) .. " a=" .. tostring(holder and holder:GetAlpha()) }
+        for _, k in ipairs({ "LeftShoulderIcon", "RightShoulderIcon", "LeftShoulderBackground" }) do
+            local t = u and u[k]
+            if t then
+                out[#out + 1] = string.format("%s a=%s vis=%s hid=%s hook=%s atlas=%s", k, tostring(t:GetAlpha()),
+                    tostring(t:IsVisible()), tostring(hiddenBars[t]), tostring(alphaHooked[t]), tostring(t.GetAtlas and t:GetAtlas()))
+            end
+        end
+        DP.char.diag = out
+    end)
+end)
