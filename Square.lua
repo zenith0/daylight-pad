@@ -145,3 +145,23 @@ DP.Command("square", "Square as attack/wand/auto shot on/off", function()
     DP.Print("Square attack " .. (DP.Setting("squareAttack") and "on" or "off") .. " (" .. Square.Kind() .. ")")
     Square.Sync()
 end)
+
+-- (diag, temporary) what Square is bound to at the moment it is pressed.
+do
+    local was = false
+    CreateFrame("Frame"):SetScript("OnUpdate", function()
+        local down = IsKeyDown("PAD3") == true
+        if down and not was and DP.char then
+            local d = DP.char.diag or {}
+            d[#d + 1] = string.format("%s act=%s base=%s state=%s trig=%s key=%s en=%s combat=%s harm=%s target=%s soft=%s",
+                date("%H:%M:%S"), tostring(GetBindingAction("PAD3", true)), tostring(GetBindingAction("PAD3")),
+                tostring(header:GetAttribute("state-sq")), tostring(header:GetAttribute("trig")),
+                tostring(header:GetAttribute("key")), tostring(header:GetAttribute("enabled")),
+                tostring(InCombatLockdown()), tostring(UnitCanAttack("player", "target")),
+                tostring(UnitName("target")), tostring(UnitName("softinteract")))
+            while #d > 8 do table.remove(d, 1) end
+            DP.char.diag = d
+        end
+        was = down
+    end)
+end
