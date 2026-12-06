@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: DaylightPad (DaylightUI Plugin)
 ## Notes: Controller additions for DaylightUI: compact controller bar, party picker, bind list.
-## Author: you
-## Version: 0.4.0
+## Author: zenith0
+## Version: 0.1.0-alpha
 ## Dependencies: DaylightUI
 ## Category: DaylightUI Plugins
 ## Group: DaylightPad
