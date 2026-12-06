@@ -244,30 +244,22 @@ DP.Command("perf", "measure 5 seconds of DaylightPad work (and addon CPU, if the
     end)
 end)
 
--- Options pressed 3 times quickly: reload the UI. Options stays the game menu: the
--- menu opening / closing is watched (only while the Options button is down, so
--- Escape never counts).
+-- Options pressed 3 times quickly: reload the UI. The button stays the game menu;
+-- its presses are only watched (read, never taken), whatever menu it opens.
 do
-    local presses, WINDOW = {}, 1.2
-    local function count(frame)
-        DP.Print("debug menu: " .. tostring(frame and frame:GetName()) .. " shown=" .. tostring(frame and frame:IsShown())
-            .. " options down=" .. tostring(IsKeyDown("PADFORWARD")) .. " n=" .. #presses)
-        if not (IsKeyDown("PADFORWARD") == true) then return end
-        local now = GetTime()
-        presses[#presses + 1] = now
-        while presses[1] and now - presses[1] > WINDOW do table.remove(presses, 1) end
-        if #presses >= 3 then
-            wipe(presses)
-            ReloadUI()
+    local presses, WINDOW, wasDown = {}, 1.2, false
+    local f = CreateFrame("Frame")
+    f:SetScript("OnUpdate", function()
+        local down = IsKeyDown("PADFORWARD") == true
+        if down and not wasDown then
+            local now = GetTime()
+            presses[#presses + 1] = now
+            while presses[1] and now - presses[1] > WINDOW do table.remove(presses, 1) end
+            if #presses >= 3 then
+                wipe(presses)
+                ReloadUI()
+            end
         end
-    end
-    local function hook()
-        local m = _G.GameMenuFrame
-        DP.Print("debug menu hook: GameMenuFrame=" .. tostring(m ~= nil) .. " hooked=" .. tostring(DP.menuHooked))
-        if not m or DP.menuHooked then return end
-        DP.menuHooked = true
-        m:HookScript("OnShow", count)
-        m:HookScript("OnHide", count)
-    end
-    DP.On("PLAYER_ENTERING_WORLD", hook)
+        wasDown = down
+    end)
 end
