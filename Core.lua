@@ -145,3 +145,49 @@ DP.Command("blocked", "show what the game blocked", function()
     if not list or #list == 0 then DP.Print("nothing blocked so far.") return end
     for _, l in ipairs(list) do print("  " .. l) end
 end)
+
+-- High-priority key layer: the game's controller mode lays its own priority
+-- bindings over some buttons (R3 = markers...). Ours go on top, out of combat,
+-- and are laid again whenever the game might have re-laid its own.
+local overOwner = CreateFrame("Frame", "DaylightPadKeyOwner", UIParent)
+DP.overKeys = {} -- key -> button name
+
+local laid = {}
+local function layOver()
+    if InCombatLockdown() then return end
+    -- Skip if everything is already on top (setting overrides fires UPDATE_BINDINGS -> no loop).
+    local same = true
+    for key, button in pairs(DP.overKeys) do
+        if laid[key] ~= button or GetBindingAction(key, true) ~= "CLICK " .. button .. ":LeftButton" then same = false end
+    end
+    for key in pairs(laid) do if not DP.overKeys[key] then same = false end end
+    if same then return end
+    wipe(laid)
+    for k, v in pairs(DP.overKeys) do laid[k] = v end
+    ClearOverrideBindings(overOwner)
+    for key, button in pairs(DP.overKeys) do
+        SetOverrideBindingClick(overOwner, true, key, button, "LeftButton")
+    end
+end
+
+function DP.OverKey(key, button)
+    if DP.overKeys[key] == button and GetBindingAction(key, true) == "CLICK " .. button .. ":LeftButton" then return end
+    DP.overKeys[key] = button
+    DP.AfterCombat("overkeys", layOver)
+    -- Did it win? Tell if something still sits on top.
+    C_Timer.After(0.3, function()
+        local now = GetBindingAction(key, true)
+        local want = "CLICK " .. button .. ":LeftButton"
+        if now ~= want then DP.Print(string.format("%s is still taken by the game (%s).", key, tostring(now))) end
+    end)
+end
+
+function DP.FreeKey(key)
+    DP.overKeys[key] = nil
+    DP.AfterCombat("overkeys", layOver)
+end
+
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_BINDINGS", "INPUT_DEVICE_INTERFACE_TRANSITION",
+    "GAME_PAD_ACTIVE_CHANGED", "PLAYER_REGEN_ENABLED" }) do
+    DP.On(e, function() C_Timer.After(0.5, function() DP.AfterCombat("overkeys", layOver) end) end)
+end

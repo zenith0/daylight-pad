@@ -63,7 +63,12 @@ function Sh.Sync()
         for side, b in pairs(buttons) do
             b:SetAttribute("i-lt", triggerIndex("LT"))
             b:SetAttribute("i-rt", triggerIndex("RT"))
-            for _, layer in ipairs(LAYERS) do setLayer(b, layer, all[side][layer]) end
+            local any = false
+            for _, layer in ipairs(LAYERS) do
+                setLayer(b, layer, all[side][layer])
+                if all[side][layer] then any = true end
+            end
+            if any then DP.OverKey(KEYS[side], "DPShoulder_" .. side) end
         end
     end)
 end
@@ -78,6 +83,7 @@ function Sh.Assign(side, layer, it)
     buttons[side]:SetAttribute("i-rt", triggerIndex("RT"))
     SetBinding(KEYS[side], "CLICK DPShoulder_" .. side .. ":LeftButton")
     SaveBindings(GetCurrentBindingSet())
+    DP.OverKey(KEYS[side], "DPShoulder_" .. side)
     DP.Print(it.label .. " is on " .. LAYER_NAME[layer] .. (side == "L" and "L1" or "R1") .. ".")
 end
 
@@ -89,6 +95,7 @@ DP.Command("shoulders", "list L1/R1 slots, or 'clear' to give L1/R1 back to the 
         DP.char.shoulders = nil
         for side, key in pairs(KEYS) do
             SetBinding(key)
+            DP.FreeKey(key)
             for _, layer in ipairs(LAYERS) do setLayer(buttons[side], layer, nil) end
         end
         SaveBindings(GetCurrentBindingSet())

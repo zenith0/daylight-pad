@@ -252,6 +252,7 @@ local function bindDirect(key, it)
     local name = setDirect(key, it.direct)
     SetBinding(key, "CLICK " .. name .. ":LeftButton")
     SaveBindings(GetCurrentBindingSet())
+    DP.OverKey(key, name)
     DP.char.keys = DP.char.keys or {}
     DP.char.keys[key] = { label = it.label, spell = it.direct.spell, item = it.direct.item, macrotext = it.direct.macrotext }
     DP.Print(it.label .. " is on " .. (GetBindingText(key) or key) .. ".")
@@ -260,7 +261,9 @@ end
 -- Bindings are kept by the game; our buttons are made again each session.
 DP.On("PLAYER_ENTERING_WORLD", function()
     DP.AfterCombat("binds:keys", function()
-        for key, d in pairs(DP.char and DP.char.keys or {}) do setDirect(key, d) end
+        for key, d in pairs(DP.char and DP.char.keys or {}) do
+            DP.OverKey(key, setDirect(key, d))
+        end
     end)
 end)
 
