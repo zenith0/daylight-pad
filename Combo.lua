@@ -187,7 +187,7 @@ end
 -- Keys whose "alone" is a game command (game menu, autorun) but that also have
 -- mixes: bound to the command; while L1 / R1 / L2 / R2 is held (out of a fight)
 -- they're switched to our button. In a fight they stay ours (mixes work; alone
--- does nothing) - bindings can't change in a fight.
+-- does nothing, except L1 / R1: target friend / enemy) - bindings can't change in a fight.
 -- (Tried first: triggers as emulated Shift / Ctrl - in controller mode the game
 -- never reports them held, so that couldn't work.)
 local swapOwner = CreateFrame("Frame")
