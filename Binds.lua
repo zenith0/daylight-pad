@@ -160,6 +160,7 @@ local function bagItems()
                         label = count > 1 and (name .. " (" .. count .. ")") or name,
                         sortName = name, icon = info.iconFileID,
                         run = function() bindItem(id, info.iconFileID, info.hyperlink or name) end,
+                        direct = { item = "item:" .. id },
                     }
                 end
             end
@@ -171,9 +172,86 @@ local function bagItems()
 end
 
 ---------------------------------------------------------------------------
+-- Any other button (R3, L3, touchpad, paddles...): a secure button of ours
+-- does the entry; the controller key is bound to it. Bar buttons (D-pad,
+-- face buttons, L2/R2) stay the game's: those go through Cross.
+---------------------------------------------------------------------------
+local BAR_KEYS = { PAD1 = true, PAD2 = true, PAD3 = true, PAD4 = true, PADDUP = true, PADDDOWN = true,
+                   PADDLEFT = true, PADDRIGHT = true, PADLTRIGGER = true, PADRTRIGGER = true }
+
+local function keyButtonFor(key)
+    local name = "DPKey_" .. key
+    local b = _G[name]
+    if not b then
+        b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyDown", "AnyUp")
+    end
+    return b, name
+end
+
+local function setDirect(key, d)
+    local b, name = keyButtonFor(key)
+    if d.item then
+        b:SetAttribute("type", "item")
+        b:SetAttribute("item", d.item)
+        b:SetAttribute("macrotext", nil)
+    else
+        b:SetAttribute("type", "macro")
+        b:SetAttribute("macrotext", d.macrotext)
+        b:SetAttribute("item", nil)
+    end
+    return name
+end
+
+local function bindDirect(key, it)
+    if InCombatLockdown() then DP.Print("not in combat.") return end
+    local name = setDirect(key, it.direct)
+    SetBinding(key, "CLICK " .. name .. ":LeftButton")
+    SaveBindings(GetCurrentBindingSet())
+    DP.char.keys = DP.char.keys or {}
+    DP.char.keys[key] = { label = it.label, item = it.direct.item, macrotext = it.direct.macrotext }
+    DP.Print(it.label .. " is on " .. (GetBindingText(key) or key) .. ".")
+end
+
+-- Bindings are kept by the game; our buttons are made again each session.
+DP.On("PLAYER_ENTERING_WORLD", function()
+    DP.AfterCombat("binds:keys", function()
+        for key, d in pairs(DP.char and DP.char.keys or {}) do setDirect(key, d) end
+    end)
+end)
+
+-- Waits for the next controller button.
+local capture = CreateFrame("Frame", nil, UIParent)
+capture:Hide()
+capture:SetScript("OnGamePadButtonDown", function(self, key)
+    local it = self.item
+    self:Hide()
+    self:EnableGamePadButton(false)
+    if key == "PAD2" or not it then
+        if Binds.Recapture then Binds.Recapture("cancelled") end
+        return
+    end
+    if BAR_KEYS[key] then
+        DP.Print("that's a bar button: use Cross for those.")
+        if Binds.Recapture then Binds.Recapture() end
+        return
+    end
+    bindDirect(key, it)
+    Binds.Hide()
+end)
+
+function Binds.StartCapture(it)
+    if not (it and it.direct) or InCombatLockdown() then return end
+    capture.item = it
+    capture:Show()
+    capture:EnableGamePadButton(true)
+end
+
+---------------------------------------------------------------------------
 -- The list window (controller first, mouse works too).
 ---------------------------------------------------------------------------
-local ROWS, ROW_H, WIDTH = 12, 26, 300
+local ROWS, ROW_H, WIDTH = 12, 26, 340
+local HINT = "Cross: bar button   Triangle: other button (R3...)   Circle: back"
 local win, rows, items, sel, offset, page
 local keys -- override-binding owner
 
@@ -184,7 +262,7 @@ local function topItems()
         if body then
             out[#out + 1] = { label = w.label, icon = "Interface\\Icons\\" .. w.icon, run = function()
                 bind("DP:" .. w.key, w.icon, w.label, body)
-            end }
+            end, direct = { macrotext = body } }
         end
     end
     out[#out + 1] = { label = "Items in bags...", icon = "Interface\\Icons\\INV_Misc_Bag_10", sub = true, run = function()
@@ -193,7 +271,7 @@ local function topItems()
     if C_MountJournal and C_MountJournal.SummonByID then
         out[#out + 1] = { label = "Mount: random favorite", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", run = function()
             bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", "/click DPOpen_mount")
-        end }
+        end, direct = { macrotext = "/click DPOpen_mount" } }
         out[#out + 1] = { label = "Mounts...", icon = "Interface\\Icons\\Ability_Mount_WhiteTiger", sub = true, run = function()
             Binds.Show("mounts")
         end }
@@ -204,10 +282,10 @@ end
 local function mountItems()
     local out = {}
     for _, m in ipairs(mounts()) do
+        local spell = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(m.spellID) or m.name
         out[#out + 1] = { label = (m.favorite and "* " or "") .. m.name, icon = m.icon, run = function()
-            local spell = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(m.spellID) or m.name
             bind("DP:m" .. m.id, m.icon, m.name, "/cast " .. spell)
-        end }
+        end, direct = { macrotext = "/cast " .. spell } }
     end
     if #out == 0 then out[1] = { label = "(no learned mounts found)", run = function() end } end
     return out
@@ -276,7 +354,7 @@ local function build()
     win.title:SetPoint("TOPLEFT", 14, -12)
     win.hint = text(win, "small")
     win.hint:SetPoint("BOTTOMLEFT", 14, 10)
-    win.hint:SetText("D-pad: move   Cross: bind   Circle: back")
+    win.hint:SetText(HINT)
     rows = {}
     for i = 1, ROWS do
         local r = CreateFrame("Button", nil, win)
@@ -304,6 +382,13 @@ local function build()
     keyButton("DaylightPadBindsPgDn", function() move(ROWS) end)
     keyButton("DaylightPadBindsPick", function() pick() end)
     keyButton("DaylightPadBindsBack", back)
+    keyButton("DaylightPadBindsOther", function()
+        local it = items[sel]
+        if not (it and it.direct) then return end
+        ClearOverrideBindings(keys)
+        win.hint:SetText("Press the button for: " .. it.label .. "   (Circle: cancel)")
+        Binds.StartCapture(it)
+    end)
     win:Hide()
     tinsert(UISpecialFrames, "DaylightPadBinds") -- Esc closes it
     win:SetScript("OnHide", function() if not InCombatLockdown() then ClearOverrideBindings(keys) end end)
@@ -315,9 +400,15 @@ local function grabKeys()
         PADDUP = "DaylightPadBindsUp", PADDDOWN = "DaylightPadBindsDown",
         PADDLEFT = "DaylightPadBindsPgUp", PADDRIGHT = "DaylightPadBindsPgDn",
         PADLSHOULDER = "DaylightPadBindsPgUp", PADRSHOULDER = "DaylightPadBindsPgDn",
-        PAD1 = "DaylightPadBindsPick", PAD2 = "DaylightPadBindsBack",
+        PAD1 = "DaylightPadBindsPick", PAD2 = "DaylightPadBindsBack", PAD4 = "DaylightPadBindsOther",
     }
     for key, target in pairs(map) do SetOverrideBindingClick(keys, true, key, target) end
+end
+
+function Binds.Recapture()
+    if not (win and win:IsShown()) or InCombatLockdown() then return end
+    win.hint:SetText(HINT)
+    grabKeys()
 end
 
 function Binds.Show(which)
@@ -332,6 +423,8 @@ function Binds.Show(which)
 end
 
 function Binds.Hide()
+    capture:Hide()
+    capture:EnableGamePadButton(false)
     if win then win:Hide() end
 end
 
