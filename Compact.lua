@@ -110,6 +110,39 @@ function DP.BarSlot(l, i)
     return nil, b and "noslot" or "nobutton"
 end
 
+-- /dpad probe [layer 0-3] [button 1-8]: what a game bar button knows about its slot.
+DP.Command("probe", "show what a game bar button knows about its slot", function(rest)
+    local l, i = string.match(rest or "", "(%d)%s+(%d)")
+    l, i = tonumber(l) or 0, tonumber(i) or 1
+    local u = unit()
+    local bar = u and u.actionBars[LAYER_BARS[l]]
+    if type(bar) ~= "table" then DP.Print("no bar") return end
+    for tag, which in pairs({ base = bar, shown = shownBar(u, bar) }) do
+        local b = type(which) == "table" and gameButton(which, i)
+        if not b then DP.Print(tag .. ": no button") else
+            local out = {}
+            local function add(k, v)
+                if isSecret(v) then v = "<secret>" end
+                out[#out + 1] = k .. "=" .. tostring(v)
+            end
+            add("name", b.GetName and b:GetName())
+            for k, v in pairs(b) do
+                if type(k) == "string" and (type(v) == "number" or type(v) == "string" or type(v) == "boolean") then add(k, v) end
+            end
+            for _, a in ipairs({ "action", "actionpage", "type", "id", "index" }) do
+                add("@" .. a, b.GetAttribute and b:GetAttribute(a))
+            end
+            for _, m in ipairs({ "CalculateAction", "GetPagedID", "GetActionID", "GetID", "GetAction" }) do
+                if type(b[m]) == "function" then
+                    local ok, v = pcall(b[m], b)
+                    add(m .. "()", ok and v or "err")
+                end
+            end
+            DP.Print(tag .. ": " .. table.concat(out, " "))
+        end
+    end
+end)
+
 local function vehicleLike()
     return (HasVehicleActionBar and HasVehicleActionBar() == true)
         or (HasOverrideActionBar and HasOverrideActionBar() == true)
