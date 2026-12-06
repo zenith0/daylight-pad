@@ -211,69 +211,6 @@ local function glyphAtlas(key)
 end
 
 -- /dpad glyphs: what the game hands out for the button pictures (saved for a look).
-local function saveGlyphs()
-    local U, V, S = InputIconTextureSetUtility, InputDeviceIconVariant, InputIconTextureState
-    if type(S) == "table" then
-        local t = {}
-        for k, v in pairs(S) do t[#t + 1] = k .. "=" .. tostring(v) end
-        DP.char.diagS = table.concat(t, " ")
-    end
-    local out = {}
-    DP.char.diag = out
-    if type(V) == "table" then
-        local names = {}
-        for k, v in pairs(V) do names[#names + 1] = k .. "=" .. tostring(v) end
-        out[#out + 1] = "variants: " .. table.concat(names, " ")
-    end
-    for _, key in ipairs({ "PADDLEFT", "PADDUP", "PAD1", "PADLSHOULDER" }) do
-        for vn, v in pairs(type(V) == "table" and V or {}) do
-            local ok, set = pcall(U.GetActiveInputIconButtonTextures, key, v)
-            out[#out + 1] = key .. " " .. vn .. ": ok=" .. tostring(ok) .. " " .. type(set) .. " " .. tostring(set)
-            if ok and type(set) == "table" then
-                for sk, sv in pairs(set) do
-                    local line = "  [" .. tostring(sk) .. "] = " .. tostring(sv)
-                    if type(sv) == "string" and C_Texture and C_Texture.GetAtlasInfo then
-                        local ok2, info = pcall(C_Texture.GetAtlasInfo, sv)
-                        if ok2 and type(info) == "table" then line = line .. " " .. tostring(info.width) .. "x" .. tostring(info.height) end
-                    end
-                    out[#out + 1] = line
-                end
-            end
-        end
-    end
-end
-local function saveApi()
-    local out = DP.char.diag or {}
-    local function keys(name, t)
-        if type(t) ~= "table" then out[#out + 1] = name .. ": none" return end
-        local k = {}
-        for n, v in pairs(t) do k[#k + 1] = n .. (type(v) == "function" and "()" or "=" .. tostring(v)) end
-        table.sort(k)
-        out[#out + 1] = name .. ": " .. table.concat(k, " ")
-    end
-    keys("InputIconTextureSetUtility", InputIconTextureSetUtility)
-    keys("C_GamePad", C_GamePad)
-    keys("Enum.InputDeviceType", Enum and Enum.InputDeviceType)
-    keys("InputDeviceIconVariant", InputDeviceIconVariant)
-    if C_GamePad and C_GamePad.GetActiveDeviceID then
-        local ok, id = pcall(C_GamePad.GetActiveDeviceID)
-        out[#out + 1] = "active device " .. tostring(id)
-        if ok and id and C_GamePad.GetDeviceRawState then
-            local ok2, st = pcall(C_GamePad.GetDeviceRawState, id)
-            if ok2 and type(st) == "table" then
-                for k, v in pairs(st) do if type(v) ~= "table" then out[#out + 1] = "  raw " .. k .. "=" .. tostring(v) end end
-            end
-        end
-    end
-    local ok, set = pcall(InputIconTextureSetUtility.GetActiveInputIconButtonTextures, "PADDLEFT", 2)
-    out[#out + 1] = "at 15s PADDLEFT: " .. tostring(ok and type(set) == "table" and set[1])
-    DP.char.diag = out
-end
-DP.On("PLAYER_ENTERING_WORLD", function()
-    C_Timer.After(3, function() pcall(saveGlyphs) end)
-    C_Timer.After(15, function() pcall(saveApi) end)
-end)
-
 local function setGlyph(tex, fs, key)
     local atlas = glyphAtlas(key)
     if atlas then
@@ -929,6 +866,16 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_BONUS_ACTIONBAR", "UPDATE_
     DP.On(e, function() C_Timer.After(0, Compact.Update) end)
 end
 DP.On("UPDATE_BINDINGS", function() if holder then refreshGlyphs() end end)
+-- The game picks the controller's picture set (PlayStation / Xbox) a few seconds after
+-- login: take the pictures again then, and whenever the controller changes.
+for _, e in ipairs({ "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
+    DP.On(e, function() C_Timer.After(0.5, function() if holder then refreshGlyphs() end end) end)
+end
+DP.On("PLAYER_ENTERING_WORLD", function()
+    for _, t in ipairs({ 2, 5, 10, 20 }) do
+        C_Timer.After(t, function() if holder then refreshGlyphs() end end)
+    end
+end)
 
 -- Press flash, from the game's own restyle on each press.
 local function hookPress()
