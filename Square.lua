@@ -108,10 +108,20 @@ function Square.Sync()
     end)
 end
 
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "UPDATE_BINDINGS",
-    "SPELLS_CHANGED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
-    DP.On(e, function() C_Timer.After(0.2, Square.Sync) end)
+local pending = false
+local function syncLater()
+    if pending then return end
+    pending = true
+    C_Timer.After(0.2, function() pending = false; Square.Sync() end)
 end
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED",
+    "SPELLS_CHANGED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
+    DP.On(e, syncLater)
+end
+-- Our own binding change fires UPDATE_BINDINGS: only follow a real move of Square's key.
+DP.On("UPDATE_BINDINGS", function()
+    if (GetBindingKey("GAMEPADACTIONBUTTON5") or "PAD3") ~= header:GetAttribute("key") then syncLater() end
+end)
 
 DP.Command("square", "Square as attack/wand/auto shot on/off", function()
     DP.SetSetting("squareAttack", not DP.Setting("squareAttack"))

@@ -156,6 +156,7 @@ local function heldByOthers(c, bit)
     return false
 end
 
+local tried = {}
 function Combo.Sync()
     DP.AfterCombat("combo:sync", function()
         if not DP.char then return end
@@ -177,7 +178,8 @@ function Combo.Sync()
             end
             local want = "CLICK DPKey_" .. key .. ":LeftButton"
             if any then
-                if GetBindingAction(key) ~= want then
+                if GetBindingAction(key) ~= want and tried[key] ~= want then
+                    tried[key] = want
                     SetBinding(key, want)
                     SaveBindings(GetCurrentBindingSet())
                 end
@@ -237,5 +239,5 @@ DP.Command("combo", "list combo keys, 'last' for the last mix read, or 'clear' t
     end
 end)
 
+-- Once at login. Not on UPDATE_BINDINGS: SetBinding fires it (loop).
 DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(0.5, Combo.Sync) end)
-DP.On("UPDATE_BINDINGS", function() C_Timer.After(0.2, Combo.Sync) end)
