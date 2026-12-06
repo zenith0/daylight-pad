@@ -629,3 +629,36 @@ DP.Command("watch", "print game controller bars as they show/hide (toggle)", fun
         if type(v) == "table" and v.GetObjectType and key ~= "actionBars" then watch("PageUnit." .. tostring(key), v) end
     end
 end)
+
+-- /dpad dump <1-8> [layer 0-3]: list what the game draws on one of its controller buttons.
+DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 0-3]", function(rest)
+    local i, l = string.match(rest or "", "^(%d)%s*(%d?)")
+    i, l = tonumber(i), tonumber(l) or 0
+    local u = unit()
+    local bar = u and u.actionBars[LAYER_BARS[l] or "topBar"]
+    local b = bar and i and gameButton(shownBar(u, bar) or bar, i)
+    if not b then DP.Print("usage: /dpad dump <1-8> [layer 0-3]") return end
+    DP.Print(string.format("%s button %d: name=%s slot=%s", LAYER_BARS[l], i, tostring(b:GetName()), tostring(slotOf(b))))
+    local seen = {}
+    local function say(tag, r)
+        if seen[r] then return end
+        seen[r] = true
+        local atlas = r.GetAtlas and r:GetAtlas()
+        local tex = r.GetTexture and r:GetTexture()
+        DP.Print(string.format("  %s shown=%s alpha=%.2f atlas=%s tex=%s", tag, tostring(r:IsShown()),
+            r:GetAlpha() or 0, tostring(atlas), tostring(tex)))
+    end
+    for key, v in pairs(b) do
+        if type(v) == "table" and v.GetObjectType and v:GetObjectType() == "Texture" then say("." .. tostring(key), v) end
+    end
+    for _, r in ipairs({ b:GetRegions() }) do
+        if r:GetObjectType() == "Texture" then say("region " .. tostring(r:GetDebugName() or "?"), r) end
+    end
+    for _, child in ipairs({ b:GetChildren() }) do
+        for key, v in pairs(child) do
+            if type(v) == "table" and v.GetObjectType and v:GetObjectType() == "Texture" then
+                say("child." .. tostring(key), v)
+            end
+        end
+    end
+end)
