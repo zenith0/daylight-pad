@@ -1030,3 +1030,24 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
         end
     end
 end)
+
+-- (diag, temporary) which game frames are the L1 / R1 target marks.
+DP.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(6, function()
+        local out = {}
+        local function scan(name, t, depth)
+            if type(t) ~= "table" or depth > 2 then return end
+            for k, v in pairs(t) do
+                if type(k) == "string" and type(v) == "table" and type(v.GetObjectType) == "function" and k ~= "parent" then
+                    local ok, shown = pcall(v.IsVisible, v)
+                    local x, y = v.GetCenter and v:GetCenter()
+                    out[#out + 1] = string.format("%s.%s %s vis=%s a=%.2f at=%s,%s", name, k, v:GetObjectType(),
+                        tostring(ok and shown), v.GetAlpha and v:GetAlpha() or -1, tostring(x and math.floor(x)), tostring(y and math.floor(y)))
+                    if depth < 2 and k ~= "actionBars" then scan(name .. "." .. k, v, depth + 1) end
+                end
+            end
+        end
+        scan("main", _G.GamepadMainActionBarFrame, 0)
+        DP.char.diag = out
+    end)
+end)
