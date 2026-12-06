@@ -1,8 +1,9 @@
--- Bind list: put windows and mounts on controller buttons, all by controller.
--- /dpad binds (or its key binding) opens a list. D-pad moves, Cross picks
--- (Daylight's own bind prompt follows: hold L2/R2 for the layer, press the
--- button), Circle goes back / closes. Each entry becomes a small macro
--- ("DP:<key>", account-wide) that Daylight puts on the controller bar.
+-- Bind window: spells, bag items, mounts and windows onto controller buttons,
+-- all by controller. A map of the pad shows what each button does for what
+-- you hold. Cross on an entry, then hold any mix of L1/R1/L2/R2 and press the
+-- button. D-pad / face buttons go into the game's bar slots; L1, R1, sticks,
+-- Create, Options, touchpad press go to Combo.lua. Windows and mounts are
+-- small account macros ("DP:<key>").
 local _, ns = ...
 local DP = ns.DP
 
@@ -102,8 +103,10 @@ local function mounts()
     return list
 end
 
+
 ---------------------------------------------------------------------------
--- Macro + Daylight's bind prompt.
+-- Entries. Each has: label, icon, key (to find where it's bound), direct
+-- (what a combo key does) and pickup (puts it on the cursor for a bar slot).
 ---------------------------------------------------------------------------
 local function ensureMacro(name, icon, body)
     local idx = GetMacroIndexByName(name)
@@ -116,30 +119,43 @@ local function ensureMacro(name, icon, body)
     DP.Print("no free macro slot (account macros full). Delete one and try again.")
 end
 
-local function bind(name, icon, label, body)
-    if InCombatLockdown() then DP.Print("not in combat.") return end
-    local pad = _G.DaylightUI and _G.DaylightUI.Pad
-    if not (pad and type(pad.BindAction) == "function") then
-        DP.Print("Daylight's bind prompt is missing (needs the Gamepad profile).")
-        return
-    end
-    local idx = ensureMacro(name, icon, body)
-    if not idx then return end
-    local tex = type(icon) == "string" and ("Interface\\Icons\\" .. icon) or icon
-    local ok = pad.BindAction({ icon = tex, name = label, pickup = function() PickupMacro(idx) end })
-    if not ok then DP.Print("bind prompt not available right now (controller mode on? Gamepad profile?).") end
+local function plain(v) return not (issecretvalue and issecretvalue(v)) end
+local function trim(s) return (s or ""):gsub("%s+$", "") end
+local function spellName(id)
+    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    return (type(n) == "string" and plain(n)) and n or tostring(id)
 end
 
--- Items: Daylight's own bag menu (Triangle) is broken here, so items bind from this list.
-local function bindItem(itemID, icon, link)
-    if InCombatLockdown() then DP.Print("not in combat.") return end
-    local pad = _G.DaylightUI and _G.DaylightUI.Pad
-    if not (pad and type(pad.BindAction) == "function") then
-        DP.Print("Daylight's bind prompt is missing (needs the Gamepad profile).")
-        return
+local function macroEntry(name, label, icon, body)
+    return {
+        label = label, icon = icon, key = "m:" .. body, direct = { macrotext = body },
+        pickup = function()
+            local idx = ensureMacro(name, icon, body)
+            if idx then PickupMacro(idx) end
+        end,
+    }
+end
+
+local function windowItems()
+    local out = {}
+    for _, w in ipairs(WINDOWS) do
+        local body = windowBody(w)
+        if body then out[#out + 1] = macroEntry("DP:" .. w.key, w.label, "Interface\\Icons\\" .. w.icon, body) end
     end
-    local ok = pad.BindAction({ icon = icon, name = link, pickup = function() C_Item.PickupItem(itemID) end })
-    if not ok then DP.Print("bind prompt not available right now (controller mode on? Gamepad profile?).") end
+    return out
+end
+
+local function mountItems()
+    local out = {}
+    if C_MountJournal and C_MountJournal.SummonByID then
+        out[1] = macroEntry("DP:mount", "Random favorite mount", "Interface\\Icons\\Ability_Mount_RidingHorse",
+            "/click DPOpen_mount")
+    end
+    for _, m in ipairs(mounts()) do
+        local spell = spellName(m.spellID)
+        out[#out + 1] = macroEntry("DP:m" .. m.id, (m.favorite and "* " or "") .. m.name, m.icon, "/cast " .. spell)
+    end
+    return out
 end
 
 local function bagItems()
@@ -154,20 +170,19 @@ local function bagItems()
                     or (C_Item.IsUsableItem and C_Item.IsUsableItem(id))
                 if usable then
                     seen[id] = true
-                    local name = (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or info.itemName or info.hyperlink or "?"
+                    local name = (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or info.itemName or "?"
                     local count = C_Item.GetItemCount and C_Item.GetItemCount(id) or info.stackCount or 1
                     out[#out + 1] = {
                         label = count > 1 and (name .. " (" .. count .. ")") or name,
-                        sortName = name, icon = info.iconFileID,
-                        run = function() bindItem(id, info.iconFileID, info.hyperlink or name) end,
+                        sortName = name, icon = info.iconFileID, key = "i:" .. id,
                         direct = { item = "item:" .. id },
+                        pickup = function() C_Item.PickupItem(id) end,
                     }
                 end
             end
         end
     end
     table.sort(out, function(a, b) return a.sortName < b.sortName end)
-    if #out == 0 then out[1] = { label = "(no usable items in your bags)", run = function() end } end
     return out
 end
 
@@ -175,10 +190,7 @@ end
 local function spellItems()
     local out = {}
     local SB = C_SpellBook
-    if type(SB) ~= "table" or not SB.GetNumSpellBookSkillLines then
-        out[1] = { label = "(spellbook not readable)", run = function() end }
-        return out
-    end
+    if type(SB) ~= "table" or not SB.GetNumSpellBookSkillLines then return out end
     local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
     for i = 1, SB.GetNumSpellBookSkillLines() or 0 do
         local line = SB.GetSpellBookSkillLineInfo(i)
@@ -192,33 +204,33 @@ local function spellItems()
                     local label = info.name or "?"
                     if info.subName and info.subName ~= "" then label = label .. " (" .. info.subName .. ")" end
                     out[#out + 1] = {
-                        label = label, icon = info.iconID, place = true,
-                        spellID = info.spellID, name = info.name,
-                        pickup = function() SB.PickupSpellBookItem(slot, bank) end,
+                        label = label, icon = info.iconID, key = "s:" .. spellName(info.spellID),
                         direct = { spell = info.spellID },
+                        pickup = function() SB.PickupSpellBookItem(slot, bank) end,
                     }
                 end
             end
         end
     end
-    if #out == 0 then out[1] = { label = "(no spells found)", run = function() end } end
     return out
 end
 
 ---------------------------------------------------------------------------
--- Where things sit: game bar slot per layer/button, and spells grouped by binding.
+-- Where things sit: the game's bar slots (D-pad + face buttons, by L2 / R2
+-- layer) and our combo keys (Combo.lua).
 ---------------------------------------------------------------------------
-local LAYERS = { "n", "lt", "rt", "both" }
+local Combo = DP.Combo
+local LAYER_OF_MIX = { [0] = "n", [4] = "lt", [8] = "rt", [12] = "both" }
 local LAYER_BAR = { n = "topBar", lt = "leftBar", rt = "rightBar", both = "bottomBar" }
-local LAYER_PREFIX = { n = "", lt = "L2+", rt = "R2+", both = "L2+R2+" }
-local BAR_GROUP = { n = "Normal", lt = "L2", rt = "R2", both = "L2+R2" }
 -- game bar button order: D-pad left, up, right, down, then Square, Triangle, Circle, Cross
-local BTN_NAME = { "Left", "Up", "Right", "Down", "Square", "Triangle", "Circle", "Cross" }
-local PLACE_KEYS = { PADDLEFT = 1, PADDUP = 2, PADDRIGHT = 3, PADDDOWN = 4, PAD3 = 5, PAD4 = 6, PAD2 = 7, PAD1 = 8 }
-local GROUPS = { "Normal", "L2", "R2", "L2+R2",
-    "L1", "L2+L1", "R2+L1", "L2+R2+L1", "R1", "L2+R1", "R2+R1", "L2+R2+R1", "Other buttons" }
-local KEY_LABEL = { PADRSTICK = "R3", PADLSTICK = "L3", PADBACK = "Touchpad", PADFORWARD = "Options",
-    PADSOCIAL = "Create", PADPADDLE1 = "Paddle 1", PADPADDLE2 = "Paddle 2" }
+local BAR_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
+local BAR_INDEX = {}
+for i, k in ipairs(BAR_KEYS) do BAR_INDEX[k] = i end
+local BTN_LABEL = { PADDLEFT = "Left", PADDUP = "Up", PADDRIGHT = "Right", PADDDOWN = "Down",
+    PAD3 = "Square", PAD4 = "Triangle", PAD2 = "Circle", PAD1 = "Cross" }
+for k, v in pairs(Combo.LABEL) do BTN_LABEL[k] = v end
+-- group order: alone, the game's trigger layers, then L1 / R1 mixes
+local MIX_ORDER = { 0, 4, 8, 12, 1, 2, 5, 6, 9, 10, 13, 14, 3, 7, 11, 15 }
 
 local function barSlot(layer, i)
     local main = _G.GamepadMainActionBarFrame
@@ -230,312 +242,373 @@ local function barSlot(layer, i)
     if type(slot) == "number" and slot > 0 then return slot end
 end
 
-local function plain(v) return not (issecretvalue and issecretvalue(v)) end
-local function spellKey(id)
-    local n = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-    return (type(n) == "string" and plain(n)) and n or id
+local function slotKey(slot)
+    local kind, id = GetActionInfo(slot)
+    if not (plain(kind) and plain(id)) or not id then return nil end
+    if kind == "spell" then return "s:" .. spellName(id) end
+    if kind == "item" then return "i:" .. id end
+    if kind == "macro" then
+        local _, _, body = GetMacroInfo(id)
+        if body then return "m:" .. trim(body) end
+    end
 end
 
--- spell name -> list of { group, button }
+local function comboKey(d)
+    if d.spell then return "s:" .. spellName(d.spell) end
+    if d.item then return "i:" .. (tostring(d.item):match("(%d+)") or d.item) end
+    if d.macrotext then return "m:" .. trim(d.macrotext) end
+end
+
+local function comboIcon(d)
+    if d.icon then return d.icon end
+    if d.spell and C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(d.spell) end
+    if d.item and C_Item and C_Item.GetItemIconByID then
+        return C_Item.GetItemIconByID(tonumber(tostring(d.item):match("(%d+)")) or 0)
+    end
+    return 134400 -- question mark
+end
+
+-- entry key -> list of { mix, button }
 local function whereBound()
     local out = {}
-    local function add(id, group, btn)
-        if not (id and plain(id)) then return end
-        local k = spellKey(id)
+    local function add(k, m, btn)
+        if not k then return end
         out[k] = out[k] or {}
-        table.insert(out[k], { group = group, btn = btn })
+        table.insert(out[k], { m = m, btn = btn })
     end
-    for _, layer in ipairs(LAYERS) do
-        for i = 1, 8 do
+    for m, layer in pairs(LAYER_OF_MIX) do
+        for i, key in ipairs(BAR_KEYS) do
             local slot = barSlot(layer, i)
-            if slot then
-                local kind, id = GetActionInfo(slot)
-                if plain(kind) and kind == "spell" then add(id, BAR_GROUP[layer], { i = i, name = BTN_NAME[i] }) end
-            end
+            if slot then add(slotKey(slot), m, key) end
         end
     end
-    local sh = DP.char and DP.char.shoulders
-    for _, side in ipairs({ "L", "R" }) do
-        for _, layer in ipairs(LAYERS) do
-            local d = sh and sh[side] and sh[side][layer]
-            if d and d.spell then add(d.spell, LAYER_PREFIX[layer] .. side .. "1") end
-        end
-    end
-    for key, d in pairs(DP.char and DP.char.keys or {}) do
-        if d.spell then add(d.spell, "Other buttons", { i = 0, name = KEY_LABEL[key] or key }) end
+    for key, states in pairs(Combo.All()) do
+        for m, d in pairs(states) do add(comboKey(d), m, key) end
     end
     return out
 end
 
--- Spells clustered by binding; a spell on several buttons shows in each group. Unbound at the end.
-local function groupedSpells()
-    local spells = spellItems()
-    if not spells[1] or not spells[1].place then return spells end
+-- Rows clustered by what's held: a header per mix, an entry under each mix it sits on.
+local function grouped(entries)
     local where = whereBound()
     local groups, unbound = {}, {}
-    for _, sp in ipairs(spells) do
-        local list = where[spellKey(sp.spellID)] or (sp.name and where[sp.name])
+    for _, e in ipairs(entries) do
+        local list = where[e.key]
         if list then
             for _, w in ipairs(list) do
-                groups[w.group] = groups[w.group] or {}
-                local row = setmetatable({ label = w.btn and (sp.label .. "  -  " .. w.btn.name) or sp.label,
-                    order = w.btn and w.btn.i or 0 }, { __index = sp })
-                table.insert(groups[w.group], row)
+                groups[w.m] = groups[w.m] or {}
+                table.insert(groups[w.m], setmetatable({ btn = w.btn, order = BAR_INDEX[w.btn] or 20 }, { __index = e }))
             end
         else
-            unbound[#unbound + 1] = sp
+            unbound[#unbound + 1] = e
         end
     end
     local out = {}
-    for _, g in ipairs(GROUPS) do
-        local rows = groups[g]
+    for _, m in ipairs(MIX_ORDER) do
+        local rows = groups[m]
         if rows then
             table.sort(rows, function(a, b) return a.order < b.order end)
-            out[#out + 1] = { label = g, header = true }
+            local name = Combo.ModName(m)
+            out[#out + 1] = { header = true, label = m == 0 and "Alone" or (name .. " held") }
             for _, r in ipairs(rows) do out[#out + 1] = r end
         end
     end
     if #unbound > 0 then
-        out[#out + 1] = { label = "Not bound", header = true }
+        out[#out + 1] = { header = true, label = "Not bound" }
         for _, r in ipairs(unbound) do out[#out + 1] = r end
     end
     return out
 end
 
 ---------------------------------------------------------------------------
--- Any other button (R3, L3, touchpad, paddles...): a secure button of ours
--- does the entry; the controller key is bound to it. Bar buttons (D-pad,
--- face buttons, L2/R2) stay the game's: those go through Cross.
+-- The window: a controller map on top (what each button does for what you
+-- hold now), tabs, and a list. Daylight's own window, text and colors.
 ---------------------------------------------------------------------------
-local BAR_KEYS = { PAD1 = true, PAD2 = true, PAD3 = true, PAD4 = true, PADDUP = true, PADDDOWN = true,
-                   PADDLEFT = true, PADDRIGHT = true, PADLTRIGGER = true, PADRTRIGGER = true }
-
-local function keyButtonFor(key)
-    local name = "DPKey_" .. key
-    local b = _G[name]
-    if not b then
-        b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
-        b:RegisterForClicks("AnyDown", "AnyUp")
-    end
-    return b, name
-end
-
-local function setDirect(key, d)
-    local b, name = keyButtonFor(key)
-    b:SetAttribute("spell", nil)
-    if d.spell then
-        b:SetAttribute("type", "spell")
-        b:SetAttribute("spell", d.spell)
-        b:SetAttribute("item", nil)
-        b:SetAttribute("macrotext", nil)
-    elseif d.item then
-        b:SetAttribute("type", "item")
-        b:SetAttribute("item", d.item)
-        b:SetAttribute("macrotext", nil)
-    else
-        b:SetAttribute("type", "macro")
-        b:SetAttribute("macrotext", d.macrotext)
-        b:SetAttribute("item", nil)
-    end
-    return name
-end
-
-local function bindDirect(key, it)
-    if InCombatLockdown() then DP.Print("not in combat.") return end
-    local name = setDirect(key, it.direct)
-    SetBinding(key, "CLICK " .. name .. ":LeftButton")
-    SaveBindings(GetCurrentBindingSet())
-    DP.OverKey(key, name)
-    DP.char.keys = DP.char.keys or {}
-    DP.char.keys[key] = { label = it.label, spell = it.direct.spell, item = it.direct.item, macrotext = it.direct.macrotext }
-    DP.Print(it.label .. " is on " .. (GetBindingText(key) or key) .. ".")
-end
-
--- Bindings are kept by the game; our buttons are made again each session.
-DP.On("PLAYER_ENTERING_WORLD", function()
-    DP.AfterCombat("binds:keys", function()
-        for key, d in pairs(DP.char and DP.char.keys or {}) do
-            DP.OverKey(key, setDirect(key, d))
-        end
-    end)
-end)
-
--- Waits for the next controller button.
-local capture = CreateFrame("Frame", nil, UIParent)
-capture:Hide()
-capture:SetScript("OnGamePadButtonDown", function(self, key)
-    local it = self.item
-    -- Triggers are held to pick a layer for L1 / R1: keep waiting.
-    if key == "PADLTRIGGER" or key == "PADRTRIGGER" then return end
-    self:Hide()
-    self:EnableGamePadButton(false)
-    if (key == "PADLSHOULDER" or key == "PADRSHOULDER") and it and DP.Shoulders then
-        local lt = IsKeyDown(GetBindingKey("GAMEPADLEFTMOD", 1) or "PADLTRIGGER") == true
-        local rt = IsKeyDown(GetBindingKey("GAMEPADRIGHTMOD", 1) or "PADRTRIGGER") == true
-        local layer = (lt and rt) and "both" or lt and "lt" or rt and "rt" or "n"
-        DP.Shoulders.Assign(key == "PADLSHOULDER" and "L" or "R", layer, it)
-        Binds.Hide()
-        return
-    end
-    if key == "PAD2" or not it then
-        if Binds.Recapture then Binds.Recapture("cancelled") end
-        return
-    end
-    if BAR_KEYS[key] then
-        DP.Print("that's a bar button: use Cross for those.")
-        if Binds.Recapture then Binds.Recapture() end
-        return
-    end
-    bindDirect(key, it)
-    Binds.Hide()
-end)
-
-function Binds.StartCapture(it)
-    if not (it and it.direct) or InCombatLockdown() then return end
-    capture.item = it
-    capture:Show()
-    capture:EnableGamePadButton(true)
-end
-
----------------------------------------------------------------------------
--- The list window (controller first, mouse works too).
----------------------------------------------------------------------------
-local ROWS, ROW_H, WIDTH = 12, 26, 340
-local HINT = "Cross: bind   Triangle: other buttons (L1/R1, R3...)   Circle: back"
-local PLACE_HINT = "Hold L2 / R2 (or none) and press a D-pad, face, L1 or R1 button.   Options: cancel"
-local placing -- spell waiting for a button combo
-local win, rows, items, sel, offset, page
-local keys -- override-binding owner
-
-local function topItems()
-    local out = {}
-    for _, w in ipairs(WINDOWS) do
-        local body = windowBody(w)
-        if body then
-            out[#out + 1] = { label = w.label, icon = "Interface\\Icons\\" .. w.icon, run = function()
-                bind("DP:" .. w.key, w.icon, w.label, body)
-            end, direct = { macrotext = body } }
-        end
-    end
-    out[#out + 1] = { label = "Spells...", icon = "Interface\\Icons\\INV_Misc_Book_11", sub = true, run = function()
-        Binds.Show("spells")
-    end }
-    out[#out + 1] = { label = "Items in bags...", icon = "Interface\\Icons\\INV_Misc_Bag_10", sub = true, run = function()
-        Binds.Show("items")
-    end }
-    if C_MountJournal and C_MountJournal.SummonByID then
-        out[#out + 1] = { label = "Mount: random favorite", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", run = function()
-            bind("DP:mount", "Ability_Mount_RidingHorse", "Random favorite mount", "/click DPOpen_mount")
-        end, direct = { macrotext = "/click DPOpen_mount" } }
-        out[#out + 1] = { label = "Mounts...", icon = "Interface\\Icons\\Ability_Mount_WhiteTiger", sub = true, run = function()
-            Binds.Show("mounts")
-        end }
-    end
-    return out
-end
-
-local function mountItems()
-    local out = {}
-    for _, m in ipairs(mounts()) do
-        local spell = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(m.spellID) or m.name
-        out[#out + 1] = { label = (m.favorite and "* " or "") .. m.name, icon = m.icon, run = function()
-            bind("DP:m" .. m.id, m.icon, m.name, "/cast " .. spell)
-        end, direct = { macrotext = "/cast " .. spell } }
-    end
-    if #out == 0 then out[1] = { label = "(no learned mounts found)", run = function() end } end
-    return out
-end
-
--- Other buttons to put an entry on (Triangle). L1 / R1 with trigger layers go to Shoulders.lua.
-local OTHER_KEYS = {
-    { label = "R3 (right stick press)", key = "PADRSTICK" },
-    { label = "L3 (left stick press)", key = "PADLSTICK" },
-    { label = "Touchpad press", key = "PADBACK" },
-    { label = "Options button", key = "PADFORWARD" },
-    { label = "Create button", key = "PADSOCIAL" },
-    { label = "Back paddle 1", key = "PADPADDLE1" },
-    { label = "Back paddle 2", key = "PADPADDLE2" },
+local TABS = {
+    { key = "spells", label = "Spells", list = spellItems },
+    { key = "items", label = "Items", list = bagItems },
+    { key = "mounts", label = "Mounts", list = mountItems },
+    { key = "windows", label = "Windows", list = windowItems },
 }
-local SHOULDER_SLOTS = {}
-for _, side in ipairs({ "L", "R" }) do
-    for _, l in ipairs({ { "n", "" }, { "lt", "L2+" }, { "rt", "R2+" }, { "both", "L2+R2+" } }) do
-        SHOULDER_SLOTS[#SHOULDER_SLOTS + 1] = { label = l[2] .. side .. "1", side = side, layer = l[1] }
+local WIDTH, MAP_H, ROWS, ROW_H, CELL = 520, 200, 9, 26, 34
+-- map spots (center x, y from the map's top-left)
+local SPOTS = {
+    { key = "L2", x = 40, y = 26, mod = 4 }, { key = "PADLSHOULDER", x = 104, y = 26 },
+    { key = "PADBACK", x = 260, y = 26 },
+    { key = "PADRSHOULDER", x = 416, y = 26 }, { key = "R2", x = 480, y = 26, mod = 8 },
+    { key = "PADDUP", x = 104, y = 76 }, { key = "PADDLEFT", x = 62, y = 116 },
+    { key = "PADDRIGHT", x = 146, y = 116 }, { key = "PADDDOWN", x = 104, y = 156 },
+    { key = "PAD4", x = 416, y = 76 }, { key = "PAD3", x = 374, y = 116 },
+    { key = "PAD2", x = 458, y = 116 }, { key = "PAD1", x = 416, y = 156 },
+    { key = "PADSOCIAL", x = 216, y = 96 }, { key = "PADFORWARD", x = 304, y = 96 },
+    { key = "PADLSTICK", x = 216, y = 156 }, { key = "PADRSTICK", x = 304, y = 156 },
+}
+
+local win, cells, rows, items, sel, offset, tab
+local nav -- override-binding owner while the window is open
+local placing, placeUntil, placed, shoulderDown
+local PLACE_SECONDS = 10
+
+local API
+local function text(parent, size, justify)
+    if API and API.Text then return API.Text(parent, size, justify) end
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    if justify then fs:SetJustifyH(justify) end
+    return fs
+end
+local function color(name)
+    local c = API and API.Colors and API.Colors()[name]
+    if c then return c[1] or c.r, c[2] or c.g, c[3] or c.b end
+    return 1, 1, 1
+end
+local function accent()
+    if API and API.Accent then return API.Accent() end
+    return 1, 0.8, 0.2
+end
+
+local function glyphAtlas(key)
+    local U, V, S = InputIconTextureSetUtility, InputDeviceIconVariant, InputIconTextureState
+    if type(U) ~= "table" or type(U.GetActiveInputIconButtonTextures) ~= "function" or type(S) ~= "table" then return nil end
+    local ok, set = pcall(U.GetActiveInputIconButtonTextures, key, type(V) == "table" and V.NoShadow or nil)
+    local atlas = ok and type(set) == "table" and set[S.Normal]
+    if type(atlas) == "string" and atlas ~= "" then return atlas end
+end
+local function realKey(k)
+    if k == "L2" then return (Combo.TriggerKeys()) end
+    if k == "R2" then return select(2, Combo.TriggerKeys()) end
+    return k
+end
+local function glyphText(k, size)
+    local atlas = glyphAtlas(realKey(k))
+    if atlas and CreateAtlasMarkup then return CreateAtlasMarkup(atlas, size or 16, size or 16) end
+    return BTN_LABEL[k] or k
+end
+local function mixText(m)
+    if m == 0 then return "" end
+    local t = {}
+    if Combo.Has(m, 4) then t[#t + 1] = glyphText("L2") end
+    if Combo.Has(m, 8) then t[#t + 1] = glyphText("R2") end
+    if Combo.Has(m, 1) then t[#t + 1] = glyphText("PADLSHOULDER") end
+    if Combo.Has(m, 2) then t[#t + 1] = glyphText("PADRSHOULDER") end
+    return table.concat(t, " ")
+end
+
+-- What a map button shows for mix m: texture, entry key, usable.
+local function cellContent(key, m)
+    if BAR_INDEX[key] then
+        local layer = LAYER_OF_MIX[m]
+        if not layer then return nil, nil, false end -- L1 / R1 held: the game's buttons don't mix with those
+        local slot = barSlot(layer, BAR_INDEX[key])
+        if not slot then return nil, nil, true end
+        local tex = GetActionTexture(slot)
+        return plain(tex) and tex or nil, slotKey(slot), true
+    end
+    local d = Combo.Get(key, m)
+    if d then return comboIcon(d), comboKey(d), true end
+    return nil, nil, true
+end
+
+local function paintMap()
+    if not cells then return end
+    local held = Combo.Held()
+    local r, g, b = accent()
+    local it = items and items[sel]
+    local want = it and not it.header and it.key
+    for _, c in ipairs(cells) do
+        if c.mod then
+            local on = Combo.Has(held, c.mod)
+            c.glyph:SetAlpha(on and 1 or 0.45)
+            c.ring:SetShown(on)
+        else
+            local m = held
+            if c.key == "PADLSHOULDER" and Combo.Has(m, 1) then m = m - 1 end
+            if c.key == "PADRSHOULDER" and Combo.Has(m, 2) then m = m - 2 end
+            local tex, k, ok = cellContent(c.key, m)
+            c.icon:SetTexture(tex)
+            c.icon:SetShown(tex ~= nil)
+            c:SetAlpha(ok and 1 or 0.3)
+            c.ring:SetShown(want ~= nil and k == want)
+            c.ring:SetColorTexture(r, g, b, 0.9)
+        end
+    end
+    local name = Combo.ModName(held)
+    if placing then
+        win.chip:SetText(name ~= "" and ("Holding " .. mixText(held)) or "")
+    else
+        win.chip:SetText(name ~= "" and ("Showing " .. mixText(held)) or "Hold L1 / R1 / L2 / R2 to see more")
     end
 end
 
-local pending -- the entry waiting for a button
-local function keyItems()
-    local out = {}
-    for _, s in ipairs(SHOULDER_SLOTS) do
-        out[#out + 1] = { label = s.label, run = function()
-            if DP.Shoulders then DP.Shoulders.Assign(s.side, s.layer, pending) end
-        end }
+local function paintList()
+    local r, g, b = accent()
+    for i = 1, ROWS do
+        local row, it = rows[i], items[offset + i]
+        if it then
+            row:Show()
+            if it.header then
+                row.icon:Hide()
+                row.text:SetPoint("LEFT", 6, 0)
+                row.text:SetText(it.label)
+                row.text:SetTextColor(r, g, b)
+                row.right:SetText("")
+                row.lit:Hide()
+            else
+                row.icon:Show()
+                row.icon:SetTexture(it.icon or 134400)
+                row.text:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+                row.text:SetText(it.label)
+                row.text:SetTextColor(color("TEXT"))
+                row.right:SetText(it.btn and glyphText(it.btn, 18) or "")
+                row.lit:SetShown(offset + i == sel)
+                row.lit:SetColorTexture(r, g, b, 0.18)
+            end
+        else
+            row:Hide()
+        end
     end
-    for _, k in ipairs(OTHER_KEYS) do
-        out[#out + 1] = { label = k.label, run = function() bindDirect(k.key, pending) end }
+    for i, t in ipairs(win.tabs) do
+        local on = TABS[i].key == tab
+        if on then t:SetTextColor(r, g, b) else t:SetTextColor(color("LABEL")) end
+        t.line:SetShown(on)
+        t.line:SetColorTexture(r, g, b, 1)
     end
-    return out
+    if win.scroll and win.scroll.Update then win.scroll.Update() end
+end
+
+local function hintText()
+    if placing then
+        local left = math.max(0, math.ceil((placeUntil or 0) - GetTime()))
+        return "Hold any of " .. glyphText("PADLSHOULDER") .. glyphText("PADRSHOULDER") .. glyphText("L2") .. glyphText("R2")
+            .. ", press a button.   Cancels in " .. left .. "s"
+    end
+    return glyphText("PAD1") .. " Place     " .. glyphText("PADLSHOULDER") .. glyphText("PADRSHOULDER") .. " Tabs     "
+        .. glyphText("PADDLEFT") .. glyphText("PADDRIGHT") .. " Page     " .. glyphText("PAD2") .. " Close"
 end
 
 local function paint()
-    for i = 1, ROWS do
-        local r, it = rows[i], items[offset + i]
-        if it then
-            r.text:SetText(it.header and ("|cffffd100" .. it.label .. "|r") or it.label)
-            r.text:SetPoint("LEFT", r.icon, "RIGHT", it.header and (-(ROW_H - 6)) or 8, 0)
-            r.icon:SetTexture(it.icon)
-            r.icon:SetShown(it.icon ~= nil and not it.header)
-            r.lit:SetShown(offset + i == sel and not it.header)
-            r:Show()
-        else
-            r:Hide()
-        end
-    end
-    win.title:SetText(placing and ("Press the button for: " .. placing.label) or page == "keys" and ("Button for: " .. (pending and pending.label or "?"))
-        or page == "mounts" and "Bind a mount" or page == "items" and "Bind an item"
-        or page == "spells" and "Bind a spell" or "Bind to controller")
+    if not win then return end
+    win.title:SetText(placing and ("Place " .. placing.label) or "Bind")
+    win.hint:SetText(hintText())
+    paintList()
+    paintMap()
 end
 
 local function move(d)
     if #items == 0 then return end
-    sel = (sel - 1 + d) % #items + 1
     local step = d > 0 and 1 or -1
+    local n = sel
+    if math.abs(d) > 1 then n = math.max(1, math.min(#items, sel + d)) else n = (sel - 1 + d) % #items + 1 end
     for _ = 1, #items do
-        if not items[sel].header then break end
-        sel = (sel - 1 + step) % #items + 1
+        if not items[n].header then break end
+        n = (n - 1 + step) % #items + 1
     end
+    sel = n
     if sel <= offset then offset = sel - 1 end
     if sel > offset + ROWS then offset = sel - ROWS end
     paint()
 end
 
-local function pick(i)
-    local it = items[i or sel]
-    if not it or it.header then return end
-    if it.place then Binds.StartPlace(it) return end
-    if it.sub then it.run() return end
-    Binds.Hide()
-    it.run()
+local function load(focusKey)
+    local t
+    for _, x in ipairs(TABS) do if x.key == tab then t = x end end
+    items = grouped(t.list())
+    if #items == 0 then items = { { header = true, label = "(nothing here)" } } end
+    sel, offset = 1, 0
+    for i, it in ipairs(items) do
+        if not it.header and (not focusKey or it.key == focusKey) then sel = i break end
+    end
+    if sel > ROWS then offset = sel - ROWS end
+    paint()
 end
 
-local function back()
-    if page == "keys" then Binds.Show(Binds.lastPage or "top")
-    elseif page == "mounts" or page == "items" or page == "spells" then Binds.Show("top")
-    else Binds.Hide() end
+local function switchTab(d)
+    local i = 1
+    for n, x in ipairs(TABS) do if x.key == tab then i = n end end
+    tab = TABS[(i - 1 + d) % #TABS + 1].key
+    load()
 end
 
-local function keyButton(name, fn)
+local function navKeys()
+    if InCombatLockdown() then return end
+    ClearOverrideBindings(nav)
+    local map = {
+        PADDUP = "DaylightPadBindsUp", PADDDOWN = "DaylightPadBindsDown",
+        PADDLEFT = "DaylightPadBindsPgUp", PADDRIGHT = "DaylightPadBindsPgDn",
+        PADLSHOULDER = "DaylightPadBindsTabL", PADRSHOULDER = "DaylightPadBindsTabR",
+        PAD1 = "DaylightPadBindsPick", PAD2 = "DaylightPadBindsBack",
+    }
+    for key, target in pairs(map) do SetOverrideBindingClick(nav, true, key, target) end
+end
+
+local function stopPlace()
+    placing, placeUntil, shoulderDown = nil, nil, nil
+    navKeys()
+    paint()
+end
+
+local function startPlace(it)
+    if InCombatLockdown() or not it or it.header then return end
+    placing, placeUntil, placed, shoulderDown = it, GetTime() + PLACE_SECONDS, false, nil
+    ClearOverrideBindings(nav)
+    for _, key in ipairs(BAR_KEYS) do SetOverrideBindingClick(nav, true, key, "DaylightPadPlace_" .. key) end
+    for _, key in ipairs(Combo.KEYS) do SetOverrideBindingClick(nav, true, key, "DaylightPadPlace_" .. key) end
+    paint()
+end
+
+local function placeOn(key, m)
+    local it = placing
+    if not it or InCombatLockdown() then return end
+    if BAR_INDEX[key] then
+        local layer = LAYER_OF_MIX[m]
+        if not layer then
+            DP.Print("D-pad and face buttons mix with L2 / R2 only.")
+            return
+        end
+        local slot = barSlot(layer, BAR_INDEX[key])
+        if not slot then DP.Print("controller bars not found (controller mode on?).") return end
+        ClearCursor()
+        it.pickup()
+        PlaceAction(slot)
+        ClearCursor()
+        local mod = Combo.ModName(m)
+        DP.Print(it.label .. " is on " .. (mod ~= "" and (mod .. "+") or "") .. BTN_LABEL[key] .. ".")
+    else
+        Combo.Assign(key, m, it)
+    end
+    placed = true
+    stopPlace()
+    C_Timer.After(0.3, function() if win and win:IsShown() then load(it.key) end end)
+end
+
+-- A press while placing. L1 / R1 count on release (they may be held for a mix).
+local function placePress(key, down)
+    if not placing then return end
+    if key == "PADLSHOULDER" or key == "PADRSHOULDER" then
+        if down then
+            shoulderDown = shoulderDown or {}
+            shoulderDown[key] = true
+            placed = false
+        elseif shoulderDown and shoulderDown[key] then
+            shoulderDown[key] = nil
+            if not placed then placeOn(key, Combo.Held(key)) end
+        end
+        return
+    end
+    if down then placeOn(key, Combo.Held()) end
+end
+
+local function navButton(name, fn, both)
     local b = CreateFrame("Button", name, UIParent)
-    b:RegisterForClicks("AnyDown")
+    if both then b:RegisterForClicks("AnyDown", "AnyUp") else b:RegisterForClicks("AnyDown") end
     b:SetScript("OnClick", fn)
     return b
 end
 
 local function build()
     if win then return end
-    local API = DP.API
+    API = DP.API
     win = CreateFrame("Frame", "DaylightPadBinds", UIParent, "BackdropTemplate")
-    win:SetSize(WIDTH, ROWS * ROW_H + 70)
+    win:SetSize(WIDTH, 56 + MAP_H + 34 + ROWS * ROW_H + 34)
     win:SetPoint("CENTER")
     win:SetFrameStrata("DIALOG")
     win:EnableMouse(true)
@@ -544,168 +617,172 @@ local function build()
         win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
         win:SetBackdropColor(0, 0, 0, 0.85)
     end
-    local function text(parent, size)
-        return (API and API.Text and API.Text(parent, size, "LEFT")) or parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    win.title = text(win, "title", "LEFT")
+    win.title:SetPoint("TOPLEFT", 16, -14)
+    win.title:SetPoint("RIGHT", -150, 0)
+    win.title:SetWordWrap(false)
+    win.chip = text(win, "small", "RIGHT")
+    win.chip:SetPoint("TOPRIGHT", -40, -18)
+    if API and API.Close then
+        local x = API.Close(win, function() Binds.Hide() end)
+        x:SetPoint("TOPRIGHT", -10, -10)
     end
-    win.title = text(win, "head")
-    win.title:SetPoint("TOPLEFT", 14, -12)
-    win.hint = text(win, "small")
-    win.hint:SetPoint("BOTTOMLEFT", 14, 10)
-    win.hint:SetText(HINT)
+
+    -- controller map
+    local map = CreateFrame("Frame", nil, win)
+    map:SetSize(WIDTH - 20, MAP_H)
+    map:SetPoint("TOP", 0, -48)
+    cells = {}
+    for _, s in ipairs(SPOTS) do
+        local c = CreateFrame("Frame", nil, map)
+        c.key, c.mod = s.key, s.mod
+        c:SetSize(CELL, CELL)
+        c:SetPoint("CENTER", map, "TOPLEFT", s.x, -s.y)
+        c.ring = c:CreateTexture(nil, "BACKGROUND", nil, -1)
+        c.ring:SetPoint("TOPLEFT", -2, 2)
+        c.ring:SetPoint("BOTTOMRIGHT", 2, -2)
+        c.ring:Hide()
+        if s.mod then
+            c.glyph = c:CreateTexture(nil, "ARTWORK")
+            c.glyph:SetSize(CELL - 4, CELL - 4)
+            c.glyph:SetPoint("CENTER")
+            local a = glyphAtlas(realKey(s.key))
+            if a then c.glyph:SetAtlas(a) end
+            c.ring:SetColorTexture(accent())
+            c.ring:SetAlpha(0.35)
+        else
+            if API and API.Skin then API.Skin(c, { borderPx = 1, noBevel = true }) end
+            c.icon = c:CreateTexture(nil, "ARTWORK")
+            c.icon:SetPoint("TOPLEFT", 2, -2)
+            c.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+            c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            c.glyph = c:CreateTexture(nil, "OVERLAY")
+            c.glyph:SetSize(16, 16)
+            c.glyph:SetPoint("TOPLEFT", -5, 5)
+            local a = glyphAtlas(s.key)
+            if a then c.glyph:SetAtlas(a) else
+                local t = text(c, "tiny", "LEFT")
+                t:SetPoint("TOPLEFT", 1, -1)
+                t:SetText(BTN_LABEL[s.key] or s.key)
+            end
+        end
+        cells[#cells + 1] = c
+    end
+
+    -- tabs
+    win.tabs = {}
+    local tx = 16
+    for i, t in ipairs(TABS) do
+        local fs = text(win, "head", "LEFT")
+        fs:SetPoint("TOPLEFT", tx, -(52 + MAP_H))
+        fs:SetText(t.label)
+        fs.line = win:CreateTexture(nil, "ARTWORK")
+        fs.line:SetHeight(2)
+        fs.line:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -3)
+        fs.line:SetPoint("TOPRIGHT", fs, "BOTTOMRIGHT", 0, -3)
+        local hit = CreateFrame("Button", nil, win)
+        hit:SetAllPoints(fs)
+        hit:SetScript("OnClick", function() tab = t.key; load() end)
+        win.tabs[i] = fs
+        tx = tx + (fs:GetStringWidth() or 60) + 22
+    end
+
+    -- list
     rows = {}
+    local top = -(52 + MAP_H + 32)
     for i = 1, ROWS do
         local r = CreateFrame("Button", nil, win)
-        r:SetSize(WIDTH - 20, ROW_H - 2)
-        r:SetPoint("TOPLEFT", 10, -36 - (i - 1) * ROW_H)
+        r:SetSize(WIDTH - 24, ROW_H - 2)
+        r:SetPoint("TOPLEFT", 12, top - (i - 1) * ROW_H)
         r.lit = r:CreateTexture(nil, "BACKGROUND")
         r.lit:SetAllPoints()
-        local cr, cg, cb = 1, 0.8, 0.2
-        if API and API.Accent then cr, cg, cb = API.Accent() end
-        r.lit:SetColorTexture(cr, cg, cb, 0.25)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(ROW_H - 6, ROW_H - 6)
         r.icon:SetPoint("LEFT", 4, 0)
         r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.text = text(r, "body")
+        r.text = text(r, "body", "LEFT")
         r.text:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-        r:SetScript("OnClick", function() pick(offset + i) end)
-        r:SetScript("OnEnter", function() sel = offset + i; paint() end)
+        r.text:SetPoint("RIGHT", -60, 0)
+        r.text:SetWordWrap(false)
+        r.right = text(r, "body", "RIGHT")
+        r.right:SetPoint("RIGHT", -6, 0)
+        r:SetScript("OnClick", function()
+            local it = items[offset + i]
+            if it and not it.header then sel = offset + i; startPlace(it) end
+        end)
+        r:SetScript("OnEnter", function()
+            local it = items[offset + i]
+            if it and not it.header and not placing then sel = offset + i; paint() end
+        end)
         rows[i] = r
     end
-    keys = CreateFrame("Frame")
-    keyButton("DaylightPadBindsUp", function() move(-1) end)
-    keyButton("DaylightPadBindsDown", function() move(1) end)
-    keyButton("DaylightPadBindsPgUp", function() move(-ROWS) end)
-    keyButton("DaylightPadBindsPgDn", function() move(ROWS) end)
-    keyButton("DaylightPadBindsPick", function() pick() end)
-    keyButton("DaylightPadBindsBack", back)
-    keyButton("DaylightPadBindsOther", function()
-        local it = items[sel]
-        if not (it and it.direct) then return end
-        Binds.ShowKeys(it)
+    win:EnableMouseWheel(true)
+    win:SetScript("OnMouseWheel", function(_, delta) if not placing then move(-delta) end end)
+
+    win.hint = text(win, "small", "LEFT")
+    win.hint:SetPoint("BOTTOMLEFT", 16, 12)
+    win.hint:SetTextColor(color("LABEL"))
+
+    nav = CreateFrame("Frame")
+    navButton("DaylightPadBindsUp", function() move(-1) end)
+    navButton("DaylightPadBindsDown", function() move(1) end)
+    navButton("DaylightPadBindsPgUp", function() move(-ROWS) end)
+    navButton("DaylightPadBindsPgDn", function() move(ROWS) end)
+    navButton("DaylightPadBindsTabL", function() switchTab(-1) end)
+    navButton("DaylightPadBindsTabR", function() switchTab(1) end)
+    navButton("DaylightPadBindsPick", function() startPlace(items[sel]) end)
+    navButton("DaylightPadBindsBack", function() Binds.Hide() end)
+    for _, key in ipairs(BAR_KEYS) do
+        navButton("DaylightPadPlace_" .. key, function(_, _, down) placePress(key, down) end)
+    end
+    for _, key in ipairs(Combo.KEYS) do
+        navButton("DaylightPadPlace_" .. key, function(_, _, down) placePress(key, down) end, true)
+    end
+
+    -- live: map follows what's held; the place countdown
+    local acc = 0
+    win:SetScript("OnUpdate", function(_, e)
+        acc = acc + e
+        if acc < 0.08 then return end
+        acc = 0
+        if placing and GetTime() > (placeUntil or 0) then stopPlace() return end
+        paintMap()
+        if placing then win.hint:SetText(hintText()) end
     end)
-    for key in pairs(PLACE_KEYS) do keyButton("DaylightPadPlace_" .. key, function() Binds.PlaceOn(key) end) end
-    keyButton("DaylightPadPlace_PADLSHOULDER", function() Binds.PlaceOn("PADLSHOULDER") end)
-    keyButton("DaylightPadPlace_PADRSHOULDER", function() Binds.PlaceOn("PADRSHOULDER") end)
-    keyButton("DaylightPadPlaceCancel", function() Binds.CancelPlace() end)
     win:Hide()
     tinsert(UISpecialFrames, "DaylightPadBinds") -- Esc closes it
-    win:SetScript("OnHide", function() placing = nil; if not InCombatLockdown() then ClearOverrideBindings(keys) end end)
+    win:SetScript("OnHide", function()
+        placing = nil
+        if not InCombatLockdown() then ClearOverrideBindings(nav) end
+    end)
 end
 
-local function grabKeys()
-    ClearOverrideBindings(keys)
-    local map = {
-        PADDUP = "DaylightPadBindsUp", PADDDOWN = "DaylightPadBindsDown",
-        PADDLEFT = "DaylightPadBindsPgUp", PADDRIGHT = "DaylightPadBindsPgDn",
-        PADLSHOULDER = "DaylightPadBindsPgUp", PADRSHOULDER = "DaylightPadBindsPgDn",
-        PAD1 = "DaylightPadBindsPick", PAD2 = "DaylightPadBindsBack", PAD4 = "DaylightPadBindsOther",
-    }
-    for key, target in pairs(map) do SetOverrideBindingClick(keys, true, key, target) end
-end
-
-function Binds.ShowKeys(it)
-    pending = it
-    Binds.Show("keys")
-end
-
-local function heldLayer()
-    local lt = IsKeyDown(GetBindingKey("GAMEPADLEFTMOD", 1) or "PADLTRIGGER") == true
-    local rt = IsKeyDown(GetBindingKey("GAMEPADRIGHTMOD", 1) or "PADRTRIGGER") == true
-    return (lt and rt) and "both" or lt and "lt" or rt and "rt" or "n"
-end
-
-function Binds.StartPlace(it)
-    if InCombatLockdown() then return end
-    placing = it
-    ClearOverrideBindings(keys)
-    for key in pairs(PLACE_KEYS) do SetOverrideBindingClick(keys, true, key, "DaylightPadPlace_" .. key) end
-    SetOverrideBindingClick(keys, true, "PADLSHOULDER", "DaylightPadPlace_PADLSHOULDER")
-    SetOverrideBindingClick(keys, true, "PADRSHOULDER", "DaylightPadPlace_PADRSHOULDER")
-    SetOverrideBindingClick(keys, true, "PADFORWARD", "DaylightPadPlaceCancel")
-    win.hint:SetText(PLACE_HINT)
-    paint()
-end
-
-function Binds.CancelPlace()
-    placing = nil
-    if not (win and win:IsShown()) or InCombatLockdown() then return end
-    win.hint:SetText(HINT)
-    grabKeys()
-    paint()
-end
-
-function Binds.PlaceOn(key)
-    local it = placing
-    if not it or InCombatLockdown() then return end
-    placing = nil
-    local layer = heldLayer()
-    if key == "PADLSHOULDER" or key == "PADRSHOULDER" then
-        if DP.Shoulders then DP.Shoulders.Assign(key == "PADLSHOULDER" and "L" or "R", layer, it) end
-    else
-        local i = PLACE_KEYS[key]
-        local slot = barSlot(layer, i)
-        if not slot then
-            DP.Print("controller bars not found (controller mode on?).")
-        else
-            ClearCursor()
-            it.pickup()
-            PlaceAction(slot)
-            ClearCursor()
-            DP.Print(it.label .. " is on " .. LAYER_PREFIX[layer] .. BTN_NAME[i] .. ".")
-        end
-    end
-    -- show the list again, regrouped, on the same spell
-    C_Timer.After(0.3, function() Binds.Show("spells", it.spellID) end)
-end
-
-function Binds.Recapture()
-    if not (win and win:IsShown()) or InCombatLockdown() then return end
-    win.hint:SetText(HINT)
-    grabKeys()
-end
-
-function Binds.Show(which, focusSpell)
+function Binds.Show(which)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     build()
-    page = which or "top"
-    if page ~= "keys" then Binds.lastPage = page end
-    items = page == "keys" and keyItems() or page == "mounts" and mountItems() or page == "items" and bagItems()
-        or page == "spells" and groupedSpells() or topItems()
+    tab = which or tab or "spells"
     placing = nil
-    sel, offset = 1, 0
-    for i, it in ipairs(items) do
-        if not it.header and (not focusSpell or it.spellID == focusSpell) then sel = i break end
-    end
-    if sel > ROWS then offset = sel - ROWS end
-    win.hint:SetText(page == "spells" and "Cross: place (then press the button)   Triangle: R3 / other   Circle: back" or HINT)
-    paint()
     win:Show()
-    grabKeys()
+    navKeys()
+    load()
 end
 
 function Binds.Hide()
-    capture:Hide()
-    capture:EnableGamePadButton(false)
     if win then win:Hide() end
 end
 
 function Binds.Toggle()
-    if win and win:IsShown() then Binds.Hide() else Binds.Show("top") end
+    if win and win:IsShown() then Binds.Hide() else Binds.Show() end
 end
 
 DP.On("PLAYER_REGEN_DISABLED", function() if win and win:IsShown() then Binds.Hide() end end)
 
-DP.Command("binds", "open the bind list (windows, mounts) for the controller", function() Binds.Toggle() end)
+DP.Command("binds", "open the bind window", function() Binds.Toggle() end)
 
-BINDING_NAME_DAYLIGHTPAD_BINDS = "Open bind list (windows, mounts)"
-
--- The bind list sits on L2+R2+Triangle by itself (game's LT+RT bar, button 6).
-local function listKeySlot() return barSlot("both", 6) end
-
+-- The bind window sits on L2+R2+Triangle by itself (game's LT+RT bar, button 6).
 function Binds.PlaceListKey(force)
     if InCombatLockdown() then return end
-    local slot = listKeySlot()
+    local slot = barSlot("both", 6)
     if not slot then
         if force then DP.Print("controller bars not found (controller mode on?).") end
         return
@@ -714,19 +791,19 @@ function Binds.PlaceListKey(force)
     if not idx then return end
     local kind, id = GetActionInfo(slot)
     if kind == "macro" and id == idx then
-        if force then DP.Print("bind list is already on L2+R2+Triangle.") end
+        if force then DP.Print("bind window is already on L2+R2+Triangle.") end
         return
     end
     if kind and not force then
-        DP.Print("L2+R2+Triangle is taken. Type /dpad listkey to put the bind list there anyway.")
+        DP.Print("L2+R2+Triangle is taken. Type /dpad listkey to put the bind window there anyway.")
         return
     end
     ClearCursor()
     PickupMacro(idx)
     PlaceAction(slot)
     ClearCursor()
-    DP.Print("bind list is on L2+R2+Triangle.")
+    DP.Print("bind window is on L2+R2+Triangle.")
 end
 
 DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, function() Binds.PlaceListKey(false) end) end)
-DP.Command("listkey", "put the bind list on L2+R2+Triangle", function() Binds.PlaceListKey(true) end)
+DP.Command("listkey", "put the bind window on L2+R2+Triangle", function() Binds.PlaceListKey(true) end)

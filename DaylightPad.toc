@@ -2,7 +2,7 @@
 ## Title: DaylightPad (DaylightUI Plugin)
 ## Notes: Controller additions for DaylightUI: compact controller bar, party picker, bind list.
 ## Author: you
-## Version: 0.3.0
+## Version: 0.4.0
 ## Dependencies: DaylightUI
 ## Category: DaylightUI Plugins
 ## Group: DaylightPad
@@ -12,5 +12,5 @@ Core.lua
 Compact.lua
 Party.lua
 Square.lua
-Shoulders.lua
+Combo.lua
 Binds.lua
