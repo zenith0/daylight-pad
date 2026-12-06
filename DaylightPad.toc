@@ -3,6 +3,7 @@
 ## Notes: Controller additions for DaylightUI: compact controller bar, party picker, bind list.
 ## Author: zenith0
 ## Version: 0.1.0-alpha
+## X-License: MIT
 ## Dependencies: DaylightUI
 ## Category: DaylightUI Plugins
 ## Group: DaylightPad
