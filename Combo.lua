@@ -336,16 +336,18 @@ DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(0.5, Combo.Sync) end)
 
 -- /dpad mods: the trigger-as-modifier setup, then 6 s of watching what the game sees held.
 DP.Command("mods", "check L2/R2 as Shift/Ctrl (hold triggers for 6 s after)", function()
-    for _, e in ipairs(EMU) do DP.Print(e[2] .. " = " .. tostring(GetCVar(e[2]))) end
+    DP.char.diag = {}
+    local function say(x) DP.Print(x); table.insert(DP.char.diag, x) end
+    for _, e in ipairs(EMU) do say(e[2] .. " = " .. tostring(GetCVar(e[2]))) end
     for _, k in ipairs({ "PADFORWARD", "SHIFT-PADFORWARD", "CTRL-PADFORWARD", "ALT-PADFORWARD" }) do
-        DP.Print(k .. " -> " .. tostring(GetBindingAction(k)))
+        say(k .. " -> " .. tostring(GetBindingAction(k)))
     end
-    DP.Print("now hold L2, then R2 ...")
+    say("now hold L2, then R2 ...")
     local f, t, last = CreateFrame("Frame"), 0, nil
     f:SetScript("OnUpdate", function(self, e)
         t = t + e
         local now = string.format("shift=%s ctrl=%s alt=%s", tostring(IsShiftKeyDown()), tostring(IsControlKeyDown()), tostring(IsAltKeyDown()))
-        if now ~= last then last = now; DP.Print(now) end
-        if t > 6 then self:SetScript("OnUpdate", nil) DP.Print("done.") end
+        if now ~= last then last = now; say(now) end
+        if t > 10 then self:SetScript("OnUpdate", nil) say("done.") end
     end)
 end)
