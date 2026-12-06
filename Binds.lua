@@ -305,7 +305,7 @@ end
 -- The list window (controller first, mouse works too).
 ---------------------------------------------------------------------------
 local ROWS, ROW_H, WIDTH = 12, 26, 340
-local HINT = "Cross: bar   Triangle: other button (L1/R1 + triggers, R3...)   Circle: back"
+local HINT = "Cross: bind   Triangle: other buttons (L1/R1, R3...)   Circle: back"
 local win, rows, items, sel, offset, page
 local keys -- override-binding owner
 
@@ -348,6 +348,37 @@ local function mountItems()
     return out
 end
 
+-- Other buttons to put an entry on (Triangle). L1 / R1 with trigger layers go to Shoulders.lua.
+local OTHER_KEYS = {
+    { label = "R3 (right stick press)", key = "PADRSTICK" },
+    { label = "L3 (left stick press)", key = "PADLSTICK" },
+    { label = "Touchpad press", key = "PADBACK" },
+    { label = "Options button", key = "PADFORWARD" },
+    { label = "Create button", key = "PADSOCIAL" },
+    { label = "Back paddle 1", key = "PADPADDLE1" },
+    { label = "Back paddle 2", key = "PADPADDLE2" },
+}
+local SHOULDER_SLOTS = {}
+for _, side in ipairs({ "L", "R" }) do
+    for _, l in ipairs({ { "n", "" }, { "lt", "L2+" }, { "rt", "R2+" }, { "both", "L2+R2+" } }) do
+        SHOULDER_SLOTS[#SHOULDER_SLOTS + 1] = { label = l[2] .. side .. "1", side = side, layer = l[1] }
+    end
+end
+
+local pending -- the entry waiting for a button
+local function keyItems()
+    local out = {}
+    for _, s in ipairs(SHOULDER_SLOTS) do
+        out[#out + 1] = { label = s.label, run = function()
+            if DP.Shoulders then DP.Shoulders.Assign(s.side, s.layer, pending) end
+        end }
+    end
+    for _, k in ipairs(OTHER_KEYS) do
+        out[#out + 1] = { label = k.label, run = function() bindDirect(k.key, pending) end }
+    end
+    return out
+end
+
 local function paint()
     for i = 1, ROWS do
         local r, it = rows[i], items[offset + i]
@@ -361,7 +392,8 @@ local function paint()
             r:Hide()
         end
     end
-    win.title:SetText(page == "mounts" and "Bind a mount" or page == "items" and "Bind an item"
+    win.title:SetText(page == "keys" and ("Button for: " .. (pending and pending.label or "?"))
+        or page == "mounts" and "Bind a mount" or page == "items" and "Bind an item"
         or page == "spells" and "Bind a spell" or "Bind to controller")
 end
 
@@ -382,7 +414,9 @@ local function pick(i)
 end
 
 local function back()
-    if page == "mounts" or page == "items" or page == "spells" then Binds.Show("top") else Binds.Hide() end
+    if page == "keys" then Binds.Show(Binds.lastPage or "top")
+    elseif page == "mounts" or page == "items" or page == "spells" then Binds.Show("top")
+    else Binds.Hide() end
 end
 
 local function keyButton(name, fn)
@@ -443,9 +477,7 @@ local function build()
     keyButton("DaylightPadBindsOther", function()
         local it = items[sel]
         if not (it and it.direct) then return end
-        ClearOverrideBindings(keys)
-        win.hint:SetText("Hold triggers if wanted, press the button for: " .. it.label .. "   (Circle: cancel)")
-        Binds.StartCapture(it)
+        Binds.ShowKeys(it)
     end)
     win:Hide()
     tinsert(UISpecialFrames, "DaylightPadBinds") -- Esc closes it
@@ -463,6 +495,11 @@ local function grabKeys()
     for key, target in pairs(map) do SetOverrideBindingClick(keys, true, key, target) end
 end
 
+function Binds.ShowKeys(it)
+    pending = it
+    Binds.Show("keys")
+end
+
 function Binds.Recapture()
     if not (win and win:IsShown()) or InCombatLockdown() then return end
     win.hint:SetText(HINT)
@@ -473,7 +510,8 @@ function Binds.Show(which)
     if InCombatLockdown() then DP.Print("not in combat.") return end
     build()
     page = which or "top"
-    items = page == "mounts" and mountItems() or page == "items" and bagItems()
+    if page ~= "keys" then Binds.lastPage = page end
+    items = page == "keys" and keyItems() or page == "mounts" and mountItems() or page == "items" and bagItems()
         or page == "spells" and spellItems() or topItems()
     sel, offset = 1, 0
     paint()
