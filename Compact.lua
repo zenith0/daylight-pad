@@ -210,6 +210,32 @@ local function glyphAtlas(key)
     if type(atlas) == "string" and atlas ~= "" then return atlas end
 end
 
+-- /dpad glyphs: what the game hands out for the button pictures (saved for a look).
+DP.Command("glyphs", "save the button picture names for a look", function()
+    local U, V, S = InputIconTextureSetUtility, InputDeviceIconVariant, InputIconTextureState
+    local out = {}
+    DP.char.diag = out
+    if type(V) == "table" then
+        local names = {}
+        for k, v in pairs(V) do names[#names + 1] = k .. "=" .. tostring(v) end
+        out[#out + 1] = "variants: " .. table.concat(names, " ")
+    end
+    for _, key in ipairs({ "PADDLEFT", "PADDUP", "PAD1", "PADLSHOULDER" }) do
+        for vn, v in pairs(type(V) == "table" and V or {}) do
+            local ok, set = pcall(U.GetActiveInputIconButtonTextures, key, v)
+            if ok and type(set) == "table" then
+                for sn, sv in pairs(S) do
+                    local a = set[sv]
+                    local info = type(a) == "string" and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a)
+                    out[#out + 1] = string.format("%s %s %s: %s %s", key, vn, sn, tostring(a),
+                        info and (info.width .. "x" .. info.height) or "")
+                end
+            end
+        end
+    end
+    DP.Print("saved " .. #out .. " lines. /reload so I can read them.")
+end)
+
 local function setGlyph(tex, fs, key)
     local atlas = glyphAtlas(key)
     if atlas then
@@ -503,6 +529,12 @@ local function build()
     refreshGlyphs()
 
     local me = DP.me
+    -- Moved in /dui unlock like Daylight UI's own frames; its spot is saved in the profile.
+    if me and me.RegisterMover then
+        local ok, res = pcall(me.RegisterMover, holder, "compact", "Controller bar",
+            { "BOTTOM", UIParent, "BOTTOM", 0, 120 })
+        Compact.moved = ok and res == true
+    end
     if me and me.RegisterFade then
         me.RegisterFade({ key = "compact", frames = function() return { holder } end })
     end
@@ -765,6 +797,7 @@ function Compact.Redress()
 end
 
 function Compact.Follow()
+    if Compact.moved then return end -- Daylight's mover places it
     if not active or layer ~= 0 then return end -- the top bar has its full size only with no trigger held
     local u = unit()
     local top = u and u.actionBars.topBar
