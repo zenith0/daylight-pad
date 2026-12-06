@@ -8,7 +8,7 @@ _G.DaylightPad = DP
 DP.commands = {}
 
 -- DaylightUI plugin + module (settings live in Daylight's profile).
-DP.DEFAULTS = { compact = true, squareAttack = true }
+DP.DEFAULTS = { compact = true, squareAttack = true, compactSize = 115 }
 local DUI = _G.DaylightUI
 DP.API = DUI and DUI.API
 -- D-pad marks: plain white arrows (the game's PlayStation D-pad pictures are boxes).

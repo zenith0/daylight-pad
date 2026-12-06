@@ -169,11 +169,19 @@ local function setBarAlpha(bar, a)
     settingAlpha = false
 end
 
+-- The game's four layer bars, and its L1 / R1 target marks beside them.
+local function gameParts(u)
+    local list = {}
+    for _, key in pairs(LAYER_BARS) do list[#list + 1] = u.actionBars[key] end
+    list[#list + 1] = u.LeftClassAction
+    list[#list + 1] = u.RightClassAction
+    return list
+end
+
 local function hideGameBars(on)
     local u = unit()
     if not u then return end
-    for _, key in pairs(LAYER_BARS) do
-        local bar = u.actionBars[key]
+    for _, bar in ipairs(gameParts(u)) do
         if type(bar) == "table" and bar.SetAlpha then
             if on then
                 if hiddenBars[bar] == nil then
@@ -769,6 +777,22 @@ local function uiWidth(f)
     return w * f:GetEffectiveScale() / UIParent:GetEffectiveScale()
 end
 
+function Compact.ApplySize()
+    if not holder then return end
+    local sc = (tonumber(DP.Setting("compactSize")) or 115) / 100
+    if math.abs(holder:GetScale() - sc) > 0.001 then
+        holder:SetScale(sc)
+        Compact.Redress()
+    end
+end
+
+DP.Command("size", "controller bar size in percent, e.g. /dpad size 130", function(rest)
+    local n = tonumber(rest)
+    if not n then DP.Print("size is " .. tostring(DP.Setting("compactSize")) .. "%. /dpad size 130 to change.") return end
+    DP.SetSetting("compactSize", math.max(50, math.min(250, n)))
+    Compact.ApplySize()
+end)
+
 -- Border widths are in screen pixels: dress again after a scale or look change.
 function Compact.Redress()
     if not cells then return end
@@ -897,12 +921,13 @@ end
 function DP.OnDaylightReady()
     DP.ready = true
     build()
+    Compact.ApplySize()
     if DP.Party and DP.Party.OnDaylightReady then DP.Party.OnDaylightReady() end
     hookPress()
     local API = DP.API
     if API and API.On then
         API.On("SettingChanged", function(scope)
-            if scope == "DaylightPad" then Compact.Update() end
+            if scope == "DaylightPad" then Compact.Update(); Compact.ApplySize() end
             if scope == "ActionBars" then C_Timer.After(0, Compact.Redress) end
         end, "DaylightPad")
         API.On("StyleChanged", function() C_Timer.After(0, Compact.Redress) end, "DaylightPad")
@@ -912,8 +937,10 @@ function DP.OnDaylightReady()
             label = "Compact controller bar",
             items = {
                 { type = "toggle", key = "compact", label = "Compact mode",
-                  desc = "One small D-pad and face set that shows the layer you hold. Move it in /dui unlock.",
+                  desc = "One action bar row that shows the layer you hold. Move it in /dui unlock.",
                   default = true },
+                { type = "slider", key = "compactSize", label = "Size", min = 70, max = 200, step = 5, default = 115,
+                  desc = "Size of the controller bar, in percent." },
             },
         })
     end
