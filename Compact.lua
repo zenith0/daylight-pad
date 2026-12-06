@@ -1059,7 +1059,8 @@ do
     local NAMES = { "dpadLeftButton", "dpadTopButton", "dpadRightButton", "dpadBottomButton",
         "faceLeftButton", "faceTopButton", "faceRightButton", "faceBottomButton" }
     local function dumpBar(tag, bar)
-        local out = DP.char.diag2 or {}
+        local out = (next(done) and done.fresh) and DP.char.diag2 or {}
+        done.fresh = true
         for _, n in ipairs(NAMES) do
             local b = bar[n]
             if b then
