@@ -106,12 +106,14 @@ local function body(key) return "/click DPOpen_" .. key end
 -- Old macros (with /run) get the new body.
 local function migrate()
     if InCombatLockdown() then return end
-    for _, w in ipairs(WINDOWS) do
-        local idx = GetMacroIndexByName("DP:" .. w.key)
-        if idx and idx > 0 then EditMacro(idx, nil, nil, body(w.key)) end
+    local function fix(key)
+        local idx = GetMacroIndexByName("DP:" .. key)
+        if not (idx and idx > 0) then return end
+        local name, icon, old = GetMacroInfo(idx)
+        if old and old:find("/run", 1, true) then EditMacro(idx, name, icon, body(key)) end
     end
-    local idx = GetMacroIndexByName("DP:mount")
-    if idx and idx > 0 then EditMacro(idx, nil, nil, body("mount")) end
+    for _, w in ipairs(WINDOWS) do fix(w.key) end
+    fix("mount")
 end
 DP.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, migrate) end)
 
