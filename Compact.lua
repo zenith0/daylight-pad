@@ -347,8 +347,36 @@ local function paintProc(c, slot)
     end
 end
 
+-- Game actions with no slot (Jump, Interact, Back...): the game shows them on
+-- the button's SpecialActionIcon. Copy that picture.
+local function paintSpecial(c, b)
+    local sp = b and b.SpecialActionIcon
+    if type(sp) ~= "table" or not sp.IsShown or not sp:IsShown() then return false end
+    local atlas = sp.GetAtlas and sp:GetAtlas()
+    if plain(atlas) and type(atlas) == "string" and atlas ~= "" then
+        c.icon:SetAtlas(atlas)
+    else
+        local tex = sp:GetTexture()
+        if type(tex) == "nil" then return false end
+        c.icon:SetTexture(tex)
+        local ok, l, r, t, bt = pcall(sp.GetTexCoord, sp)
+        if ok and plain(l) then c.icon:SetTexCoord(l, r, t, bt) end
+    end
+    c.icon:SetVertexColor(1, 1, 1)
+    c.icon:Show()
+    c.count:SetText("")
+    c.cd:Clear(); c.chargeCd:Clear()
+    if c.proc and DP.API and DP.API.GlowAround then c.proc = false; DP.API.GlowAround(c, false) end
+    return true
+end
+
 local function paintCell(c, b)
     c.slot = b and slotOf(b) or nil
+    if (not c.slot or type(GetActionTexture(c.slot)) == "nil") and paintSpecial(c, b) then
+        c.slot = nil
+        return
+    end
+    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     local slot = c.slot
     local tex = slot and GetActionTexture(slot)
     if type(tex) ~= "nil" then
