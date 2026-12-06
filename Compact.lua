@@ -1052,3 +1052,46 @@ DP.Command("dump", "list the pictures on a game button: /dpad dump <1-8> [layer 
 end)
 
 
+
+-- (diag, temporary) the game's L1 / R1 targeting bars, read while the shoulder is held.
+do
+    local done = {}
+    local function dumpBar(tag, bar)
+        local out = DP.char.diag2 or {}
+        local function add(s) out[#out + 1] = s end
+        add(string.format("%s %s vis=%s a=%.2f", tag, tostring(bar.GetObjectType and bar:GetObjectType()), tostring(bar:IsVisible()), bar:GetAlpha()))
+        for k, v in pairs(bar) do
+            if type(k) == "string" then
+                if type(v) == "table" and type(v.GetObjectType) == "function" then
+                    local x, y = v:GetCenter()
+                    add(string.format("  .%s %s vis=%s at=%s,%s", k, v:GetObjectType(), tostring(v:IsVisible()), tostring(x and math.floor(x)), tostring(y and math.floor(y))))
+                elseif type(v) ~= "function" and type(v) ~= "table" then
+                    add("  ." .. k .. "=" .. tostring(v))
+                elseif type(v) == "table" then
+                    add("  ." .. k .. " table n=" .. #v)
+                end
+            end
+        end
+        local btns = bar.actionButtons or (bar.GetActionButtons and bar:GetActionButtons())
+        if type(btns) == "table" then
+            for i, b in pairs(btns) do
+                local tex = b.icon and b.icon.GetTexture and b.icon:GetTexture()
+                local atlas = b.icon and b.icon.GetAtlas and b.icon:GetAtlas()
+                add(string.format("  btn%s action=%s type=%s cmd=%s binding=%s icon=%s atlas=%s vis=%s", tostring(i),
+                    tostring(b.action or (b.GetAttribute and b:GetAttribute("action"))), tostring(b.GetAttribute and b:GetAttribute("type")),
+                    tostring(b.commandName or b.bindingAction), tostring(b.buttonBinding or b.keyBinding), tostring(tex), tostring(atlas), tostring(b:IsVisible())))
+            end
+        end
+        DP.char.diag2 = out
+    end
+    CreateFrame("Frame"):SetScript("OnUpdate", function()
+        local u = unit()
+        if not u or not DP.char then return end
+        for key, name in pairs({ PADLSHOULDER = "FriendlyTargetingActionBar", PADRSHOULDER = "HostileTargetingActionBar" }) do
+            if not done[key] and IsKeyDown(key) == true then
+                done[key] = true
+                C_Timer.After(0.4, function() if u[name] then dumpBar(name, u[name]) end end)
+            end
+        end
+    end)
+end
