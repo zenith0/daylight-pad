@@ -85,6 +85,10 @@ local function triggerIndex(side)
 end
 
 function Square.Sync()
+    if DP.char and not DP.char.squareOnFix then
+        DP.char.squareOnFix = true
+        DP.SetSetting("squareAttack", true)
+    end
     DP.AfterCombat("square:sync", function()
         local kind = Square.Kind()
         local name = spellName(SPELL[kind])
@@ -153,66 +157,3 @@ DP.Command("square", "Square as attack/wand/auto shot on/off", function()
 end)
 
 
--- (diag, temporary) what R2+L1 / R2+R3 / Square really do.
-do
-    local KEYS = { "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK", "PAD3" }
-    local was = {}
-    local function note(s)
-        if not DP.char then return end
-        local d = DP.char.diag or {}
-        d[#d + 1] = date("%H:%M:%S ") .. s
-        while #d > 40 do table.remove(d, 1) end
-        DP.char.diag = d
-    end
-    CreateFrame("Frame"):SetScript("OnUpdate", function()
-        for _, k in ipairs(KEYS) do
-            local down = IsKeyDown(k) == true
-            if down ~= (was[k] or false) then
-                was[k] = down
-                note(string.format("%s %s act=%s mix=%s combat=%s state=%s target=%s harm=%s soft=%s",
-                    k, down and "down" or "up", tostring(GetBindingAction(k, true)),
-                    tostring(DP.Combo and DP.Combo.Held(k)), tostring(InCombatLockdown()),
-                    tostring(header:GetAttribute("state-sq")), tostring(UnitName("target")),
-                    tostring(UnitCanAttack("player", "target")), tostring(UnitName("softenemy"))))
-            end
-        end
-    end)
-    local ev = CreateFrame("Frame")
-    ev:RegisterEvent("UI_ERROR_MESSAGE")
-    ev:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
-    ev:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
-    ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-    ev:RegisterEvent("PLAYER_ENTER_COMBAT")
-    ev:SetScript("OnEvent", function(_, e, a, b, c, d)
-        note(string.format("  %s %s %s %s %s", e, tostring(a), tostring(b), tostring(c), tostring(d)))
-    end)
-end
-
--- (diag, temporary) which game bars show / hide while L2 / R2 are held.
-do
-    local last
-    CreateFrame("Frame"):SetScript("OnUpdate", function()
-        local main = _G.GamepadMainActionBarFrame
-        local u = main and main.PageUnit
-        if not u or not DP.char then return end
-        local m = DP.Combo and DP.Combo.Held() or 0
-        local parts = {}
-        local bars = type(u.actionBars) == "table" and u.actionBars or {}
-        local list = {}
-        for k, bar in pairs(bars) do list[k] = bar end
-        list.FRIENDLY, list.HOSTILE = u.FriendlyTargetingActionBar, u.HostileTargetingActionBar
-        for k, bar in pairs(list) do
-            local ok, sh, vi = pcall(function() return bar:IsShown(), bar:IsVisible() end)
-            parts[#parts + 1] = tostring(k) .. "=" .. (ok and ((sh and "S" or "-") .. (vi and "V" or "-")) or "?")
-        end
-        table.sort(parts)
-        local s = "mix=" .. m .. " " .. table.concat(parts, " ")
-        if s ~= last then
-            last = s
-            local d = DP.char.diag3 or {}
-            d[#d + 1] = s
-            while #d > 20 do table.remove(d, 1) end
-            DP.char.diag3 = d
-        end
-    end)
-end
