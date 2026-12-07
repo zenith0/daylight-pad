@@ -48,6 +48,9 @@ Controller additions for **DaylightUI** in **WoW Forever** (interface 16001): a 
 - L2 / R2 / L2+R2 + Square: that layer's bar button.
 - One-button fishing: with Glowey's Fishing (DaylightFishing), set its fishing key to Square; Fishing Mode then gets Square for cast and hook.
 
+### Triangle
+- Friendly player targeted, out of combat: opens that player's menu (Inspect, Trade, Invite…) (replaces Triangle's own action there).
+
 ### More
 - **Options pressed 3 times quickly** (out of combat): reload UI.
 - **Party picker:** key in Key Bindings → AddOns, or `/dpad party`: the D-pad then cycles party members (up/left previous, down/right next).

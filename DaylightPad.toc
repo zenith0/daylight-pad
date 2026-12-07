@@ -13,5 +13,6 @@ Core.lua
 Compact.lua
 Party.lua
 Square.lua
+Triangle.lua
 Combo.lua
 Binds.lua
